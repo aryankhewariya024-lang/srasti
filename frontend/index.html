@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#00e5ff" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>SRASTI — Personal AI Desktop Agent</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="root">
+    <div style="height:100vh;display:grid;place-items:center;color:#00e5ff;font-family:'Segoe UI',sans-serif;letter-spacing:0.18em;">
+      LOADING SRASTI CORE...
+    </div>
+  </div>
+  <script>
+    window.addEventListener("error", function (e) {
+      var r = document.getElementById("root");
+      if (r && r.innerText.indexOf("LOADING SRASTI CORE") !== -1) {
+        r.innerHTML = '<div style="padding:24px;color:#ff8a80;font-family:monospace;">SRASTI UI Error: ' + (e.message || e.error) + '</div>';
+      }
+    });
+  </script>
+  <script src="/static/vendor/react.production.min.js"></script>
+  <script src="/static/vendor/react-dom.production.min.js"></script>
+  <script src="/static/vendor/htm.umd.js"></script>
+  <script type="module" src="/static/app.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("/sw.js").catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>
