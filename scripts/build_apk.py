@@ -157,29 +157,31 @@ def build_apk() -> Path:
         env=env,
         check=True,
     )
-    subprocess.run(
-        [
-            str(aapt2),
-            "link",
-            "--manifest",
-            str(PROJ_DIR / "AndroidManifest.xml"),
-            "-I",
-            str(plat_jar),
-            "-o",
-            str(unaligned_apk),
-            "--java",
-            str(gen_dir),
-            "--auto-add-overlay",
-            str(res_zip),
-        ],
-        env=env,
-        check=True,
-    )
+    assets_dir = PROJ_DIR / "assets"
+    link_cmd = [
+        str(aapt2),
+        "link",
+        "--manifest",
+        str(PROJ_DIR / "AndroidManifest.xml"),
+        "-I",
+        str(plat_jar),
+        "-o",
+        str(unaligned_apk),
+        "--java",
+        str(gen_dir),
+        "--auto-add-overlay",
+    ]
+    if assets_dir.exists():
+        link_cmd.extend(["-A", str(assets_dir)])
+    link_cmd.append(str(res_zip))
+    subprocess.run(link_cmd, env=env, check=True)
 
     java_files = [str(p) for p in (PROJ_DIR / "src").rglob("*.java")] + [str(p) for p in gen_dir.rglob("*.java")]
     subprocess.run(
         [
             str(javac),
+            "-encoding",
+            "UTF-8",
             "--release",
             "11",
             "-cp",
@@ -231,6 +233,7 @@ def build_apk() -> Path:
         check=True,
     )
     subprocess.run([str(apksigner), "verify", "--print-certs", str(OUT_APK)], env=env, check=True)
+    shutil.copy2(OUT_APK, ROOT / "srasti.apk")
     print(f"APK built successfully: {OUT_APK} ({OUT_APK.stat().st_size} bytes)", flush=True)
     return OUT_APK
 

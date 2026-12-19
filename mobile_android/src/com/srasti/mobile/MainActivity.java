@@ -1,291 +1,360 @@
 package com.srasti.mobile;
 
+import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.SharedPreferences;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.os.Bundle;
-import android.text.InputType;
-import android.text.TextUtils;
-import android.util.TypedValue;
-import android.view.Gravity;
-import android.view.View;
+import android.os.Handler;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.view.Window;
-import android.webkit.CookieManager;
-import android.webkit.PermissionRequest;
-import android.webkit.WebChromeClient;
-import android.webkit.WebResourceError;
-import android.webkit.WebResourceRequest;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final String PREFS_NAME = "srasti_mobile_prefs";
-    private static final String KEY_URL = "server_url";
+    private static final int REQ_RECORD_AUDIO = 101;
+    private static final int REQ_PHONE_PERMS = 102;
+    private static final int REQ_SPEECH_DIALOG = 103;
 
     private WebView webView;
-    private LinearLayout errorOverlay;
-    private TextView errorSubText;
-    private TextView hostBadge;
-    private String currentUrl;
-    private boolean pageFailed = false;
+    private SrastiPhoneController controller;
+    private SrastiPhoneBrain brain;
+    private SpeechRecognizer speechRecognizer;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private volatile boolean isListening = false;
+    private volatile boolean userStoppedVoice = false;
+    private boolean pendingListenAfterPerm = false;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         Window win = getWindow();
         win.setStatusBarColor(Color.parseColor("#03070e"));
         win.setNavigationBarColor(Color.parseColor("#03070e"));
 
-        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        currentUrl = normalizeUrl(prefs.getString(KEY_URL, BuildConfig.DEFAULT_SERVER_URL));
-
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#03070e"));
-
-        // Slim top connection bar
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setBackgroundColor(Color.parseColor("#071120"));
-        int padH = dp(12);
-        int padV = dp(6);
-        topBar.setPadding(padH, padV, padH, padV);
-
-        TextView brand = new TextView(this);
-        brand.setText("SRASTI");
-        brand.setTextColor(Color.parseColor("#00e5ff"));
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        brand.setTypeface(Typeface.DEFAULT_BOLD);
-        topBar.addView(brand);
-
-        hostBadge = new TextView(this);
-        hostBadge.setText("  " + currentUrl);
-        hostBadge.setTextColor(Color.parseColor("#7ba4c4"));
-        hostBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        hostBadge.setSingleLine(true);
-        hostBadge.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams hostLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        topBar.addView(hostBadge, hostLp);
-
-        Button changeBtn = makeSmallButton("Server IP");
-        changeBtn.setOnClickListener(v -> promptServerUrl());
-        topBar.addView(changeBtn);
-
-        View spacer = new View(this);
-        topBar.addView(spacer, new LinearLayout.LayoutParams(dp(6), dp(1)));
-
-        Button reloadBtn = makeSmallButton("Reload");
-        reloadBtn.setOnClickListener(v -> loadCurrentUrl());
-        topBar.addView(reloadBtn);
-
-        root.addView(topBar, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        // Main stage: WebView + clean offline fallback
-        FrameLayout stage = new FrameLayout(this);
-        stage.setBackgroundColor(Color.parseColor("#03070e"));
+        controller = new SrastiPhoneController(this);
+        brain = new SrastiPhoneBrain(this, controller);
+        initTts();
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#03070e"));
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
-        ws.setDatabaseEnabled(true);
-        ws.setMediaPlaybackRequiresUserGesture(false);
-        ws.setUseWideViewPort(true);
-        ws.setLoadWithOverviewMode(true);
-        ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        ws.setAllowFileAccess(true);
+        webView.setWebViewClient(new WebViewClient());
+        webView.addJavascriptInterface(new SrastiBridge(), "SrastiNative");
+        setContentView(webView);
 
-        CookieManager cm = CookieManager.getInstance();
-        cm.setAcceptCookie(true);
-        cm.setAcceptThirdPartyCookies(webView, true);
+        webView.loadUrl("file:///android_asset/index.html");
+    }
 
-        webView.setWebChromeClient(new WebChromeClient() {
-            @Override
-            public void onPermissionRequest(PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));
+    private void initTts() {
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true;
+                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                    @Override
+                    public void onStart(String utteranceId) {
+                        emitJs("window.__srastiOnTtsState && window.__srastiOnTtsState('speaking')");
+                    }
+
+                    @Override
+                    public void onDone(String utteranceId) {
+                        emitJs("window.__srastiOnTtsState && window.__srastiOnTtsState('idle')");
+                        if ("reply_utter".equals(utteranceId) && !userStoppedVoice) {
+                            boolean live = brain.getSettings().optBoolean("live_voice", true);
+                            if (live) {
+                                mainHandler.postDelayed(() -> startVoiceInput(), 300);
+                            }
+                        }
+                    }
+
+                    @Override
+                    public void onError(String utteranceId) {
+                        emitJs("window.__srastiOnTtsState && window.__srastiOnTtsState('idle')");
+                    }
+                });
             }
         });
+    }
 
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                CookieManager.getInstance().flush();
-                if (!pageFailed) {
-                    errorOverlay.setVisibility(View.GONE);
-                    webView.setVisibility(View.VISIBLE);
-                }
+    private void speakText(String text, String utteranceId) {
+        if (!ttsReady || text == null || text.trim().isEmpty()) return;
+        if (!brain.getSettings().optBoolean("tts_enabled", true)) return;
+        String clean = text.replaceAll("[*`#_]", "").trim();
+        if (clean.length() > 900) clean = clean.substring(0, 900);
+        boolean hasDevanagari = clean.matches(".*[\\u0900-\\u097F].*");
+        String prefLang = brain.getSettings().optString("voice_lang", "hi-IN");
+        Locale targetLocale = hasDevanagari ? new Locale("hi", "IN") : Locale.forLanguageTag(prefLang);
+        int res = tts.setLanguage(targetLocale);
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts.setLanguage(new Locale("en", "IN"));
+        }
+        float rate = (float) brain.getSettings().optDouble("speech_rate", 1.04);
+        tts.setSpeechRate(Math.max(0.75f, Math.min(1.5f, rate)));
+        tts.setPitch(1.06f);
+        tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+    }
+
+    private void stopTts() {
+        if (tts != null) {
+            tts.stop();
+        }
+        emitJs("window.__srastiOnTtsState && window.__srastiOnTtsState('idle')");
+    }
+
+    private void startVoiceInput() {
+        mainHandler.post(() -> {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                pendingListenAfterPerm = true;
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+                return;
             }
-
-            @Override
-            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request != null && request.isForMainFrame()) {
-                    showOfflineState(String.valueOf(error.getDescription()));
+            userStoppedVoice = false;
+            stopTts();
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                launchSpeechDialogFallback();
+                return;
+            }
+            try {
+                if (speechRecognizer != null) {
+                    speechRecognizer.destroy();
                 }
+                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+                speechRecognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) {
+                        isListening = true;
+                        emitJs("window.__srastiOnMicState && window.__srastiOnMicState('listening')");
+                    }
+                    @Override public void onBeginningOfSpeech() {}
+                    @Override public void onRmsChanged(float rmsdB) {
+                        float norm = Math.max(0f, Math.min(1f, (rmsdB + 2f) / 12f));
+                        emitJs("window.__srastiOnMicLevel && window.__srastiOnMicLevel(" + norm + ")");
+                    }
+                    @Override public void onBufferReceived(byte[] buffer) {}
+                    @Override public void onEndOfSpeech() {
+                        isListening = false;
+                        emitJs("window.__srastiOnMicState && window.__srastiOnMicState('processing')");
+                    }
+                    @Override public void onError(int error) {
+                        isListening = false;
+                        emitJs("window.__srastiOnMicState && window.__srastiOnMicState('idle')");
+                        if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            emitJs("window.__srastiOnMicHint && window.__srastiOnMicHint('Koi aawaz nahi aayi — dubara tap karke boliye.')");
+                        } else if (error == SpeechRecognizer.ERROR_CLIENT || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) {
+                            launchSpeechDialogFallback();
+                        }
+                    }
+                    @Override public void onResults(Bundle results) {
+                        isListening = false;
+                        emitJs("window.__srastiOnMicState && window.__srastiOnMicState('idle')");
+                        ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (matches != null && !matches.isEmpty()) {
+                            String spoken = matches.get(0);
+                            emitJs("window.__srastiOnVoiceText && window.__srastiOnVoiceText(" + JSONObject.quote(spoken) + ")");
+                        }
+                    }
+                    @Override public void onPartialResults(Bundle partialResults) {
+                        ArrayList<String> matches = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (matches != null && !matches.isEmpty()) {
+                            emitJs("window.__srastiOnPartialText && window.__srastiOnPartialText(" + JSONObject.quote(matches.get(0)) + ")");
+                        }
+                    }
+                    @Override public void onEvent(int eventType, Bundle params) {}
+                });
+
+                String lang = brain.getSettings().optString("voice_lang", "hi-IN");
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                speechRecognizer.startListening(intent);
+            } catch (Exception e) {
+                launchSpeechDialogFallback();
             }
         });
-
-        stage.addView(webView, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        errorOverlay = buildOfflineOverlay();
-        errorOverlay.setVisibility(View.GONE);
-        stage.addView(errorOverlay, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        root.addView(stage, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        setContentView(root);
-        loadCurrentUrl();
     }
 
-    private LinearLayout buildOfflineOverlay() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setBackgroundColor(Color.parseColor("#03070e"));
-        int pad = dp(24);
-        box.setPadding(pad, pad, pad, pad);
-
-        TextView title = new TextView(this);
-        title.setText("Cannot Reach SRASTI on Laptop");
-        title.setTextColor(Color.parseColor("#00e5ff"));
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setGravity(Gravity.CENTER);
-        box.addView(title);
-
-        errorSubText = new TextView(this);
-        errorSubText.setTextColor(Color.parseColor("#b9d6ec"));
-        errorSubText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        errorSubText.setGravity(Gravity.CENTER);
-        errorSubText.setPadding(0, dp(12), 0, dp(18));
-        box.addView(errorSubText);
-
-        LinearLayout btnRow = new LinearLayout(this);
-        btnRow.setOrientation(LinearLayout.HORIZONTAL);
-        btnRow.setGravity(Gravity.CENTER);
-
-        Button retryBtn = makeActionButton("Retry Connection", "#00e5ff", "#03101d");
-        retryBtn.setOnClickListener(v -> loadCurrentUrl());
-        btnRow.addView(retryBtn);
-
-        View gap = new View(this);
-        btnRow.addView(gap, new LinearLayout.LayoutParams(dp(12), dp(1)));
-
-        Button ipBtn = makeActionButton("Change Laptop IP", "#0c2238", "#e6f4ff");
-        ipBtn.setOnClickListener(v -> promptServerUrl());
-        btnRow.addView(ipBtn);
-
-        box.addView(btnRow);
-        return box;
-    }
-
-    private void showOfflineState(String reason) {
-        pageFailed = true;
-        webView.setVisibility(View.INVISIBLE);
-        errorOverlay.setVisibility(View.VISIBLE);
-        errorSubText.setText(
-                "Tried: " + currentUrl +
-                "\n\n1. Make sure SRASTI is running on your Windows laptop." +
-                "\n2. Connect phone and laptop to the same Wi-Fi." +
-                "\n3. Tap 'Change Laptop IP' if your laptop's IP changed." +
-                "\n4. Allow port 8795 in Windows Firewall if blocked." +
-                "\n\n(" + reason + ")"
-        );
-    }
-
-    private void loadCurrentUrl() {
-        pageFailed = false;
-        hostBadge.setText("  " + currentUrl);
-        errorOverlay.setVisibility(View.GONE);
-        webView.setVisibility(View.VISIBLE);
-        webView.loadUrl(currentUrl);
-    }
-
-    private void promptServerUrl() {
-        EditText input = new EditText(this);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setText(currentUrl);
-        input.setSelection(currentUrl.length());
-
-        new AlertDialog.Builder(this)
-                .setTitle("SRASTI Laptop Wi-Fi URL")
-                .setMessage("Enter the Wi-Fi URL shown in 'Phone App' on your laptop (e.g. http://10.138.166.181:8795)")
-                .setView(input)
-                .setPositiveButton("Connect", (d, which) -> {
-                    currentUrl = normalizeUrl(input.getText().toString());
-                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                            .edit()
-                            .putString(KEY_URL, currentUrl)
-                            .apply();
-                    loadCurrentUrl();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
-    }
-
-    private String normalizeUrl(String raw) {
-        String s = raw == null ? "" : raw.trim();
-        if (s.isEmpty()) s = BuildConfig.DEFAULT_SERVER_URL;
-        if (!s.startsWith("http://") && !s.startsWith("https://")) {
-            s = "http://" + s;
+    private void launchSpeechDialogFallback() {
+        try {
+            String lang = brain.getSettings().optString("voice_lang", "hi-IN");
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
+            i.putExtra(RecognizerIntent.EXTRA_PROMPT, "SRASTI sun rahi hai...");
+            startActivityForResult(i, REQ_SPEECH_DIALOG);
+        } catch (Exception e) {
+            emitJs("window.__srastiOnMicHint && window.__srastiOnMicHint('Google Voice Speech service phone mein available nahi hai — type karke baat kar sakte hain.')");
         }
-        while (s.endsWith("/")) {
-            s = s.substring(0, s.length() - 1);
-        }
-        return s;
     }
 
-    private Button makeSmallButton(String label) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(Color.parseColor("#00e5ff"));
-        b.setBackgroundColor(Color.parseColor("#0c2238"));
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        b.setPadding(dp(10), dp(4), dp(10), dp(4));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        return b;
-    }
-
-    private Button makeActionButton(String label, String bgHex, String fgHex) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(Color.parseColor(fgHex));
-        b.setBackgroundColor(Color.parseColor(bgHex));
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setPadding(dp(16), dp(10), dp(16), dp(10));
-        return b;
-    }
-
-    private int dp(int v) {
-        return Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
+    private void stopVoiceInput() {
+        mainHandler.post(() -> {
+            userStoppedVoice = true;
+            isListening = false;
+            if (speechRecognizer != null) {
+                try { speechRecognizer.stopListening(); } catch (Exception ignored) {}
+                try { speechRecognizer.cancel(); } catch (Exception ignored) {}
+            }
+            emitJs("window.__srastiOnMicState && window.__srastiOnMicState('idle')");
+        });
     }
 
     @Override
-    public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SPEECH_DIALOG && resultCode == RESULT_OK && data != null) {
+            ArrayList<String> matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+            if (matches != null && !matches.isEmpty()) {
+                emitJs("window.__srastiOnVoiceText && window.__srastiOnVoiceText(" + JSONObject.quote(matches.get(0)) + ")");
+            }
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_RECORD_AUDIO && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            if (pendingListenAfterPerm) {
+                pendingListenAfterPerm = false;
+                startVoiceInput();
+            }
+        } else if (requestCode == REQ_PHONE_PERMS) {
+            emitJs("window.__srastiRefreshBoot && window.__srastiRefreshBoot()");
+        }
+    }
+
+    private void emitJs(String js) {
+        mainHandler.post(() -> {
+            if (webView != null) {
+                webView.evaluateJavascript(js, null);
+            }
+        });
+    }
+
+    public class SrastiBridge {
+        @JavascriptInterface
+        public String getBootstrap() {
+            try {
+                JSONObject res = new JSONObject();
+                res.put("settings", brain.getSettings());
+                res.put("memories", brain.getMemories());
+                res.put("messages", brain.getHistory());
+                res.put("phone_status", controller.execute("phone_status", "", ""));
+                res.put("mic_granted", checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
+                res.put("contacts_granted", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
+                res.put("call_granted", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED);
+                return res.toString();
+            } catch (Exception e) {
+                return "{}";
+            }
+        }
+
+        @JavascriptInterface
+        public void sendMessage(String text) {
+            userStoppedVoice = false;
+            executor.execute(() -> {
+                emitJs("window.__srastiOnThinking && window.__srastiOnThinking(true)");
+                JSONObject result = brain.processMessage(text);
+                emitJs("window.__srastiOnThinking && window.__srastiOnThinking(false)");
+                String reply = result.optString("reply", "Done.");
+                emitJs("window.__srastiOnReply && window.__srastiOnReply(" + JSONObject.quote(reply) + ")");
+                speakText(reply, "reply_utter");
+            });
+        }
+
+        @JavascriptInterface
+        public void startListening() {
+            startVoiceInput();
+        }
+
+        @JavascriptInterface
+        public void stopListening() {
+            stopVoiceInput();
+        }
+
+        @JavascriptInterface
+        public void interruptVoice() {
+            userStoppedVoice = true;
+            stopTts();
+            stopVoiceInput();
+        }
+
+        @JavascriptInterface
+        public String runQuickAction(String action, String target, String value) {
+            JSONObject r = controller.execute(action, target, value);
+            return r.toString();
+        }
+
+        @JavascriptInterface
+        public void saveSettings(String json) {
+            try {
+                brain.saveSettings(new JSONObject(json));
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void addMemory(String key, String content) {
+            brain.addMemory(key, content);
+        }
+
+        @JavascriptInterface
+        public void deleteMemory(int idx) {
+            brain.deleteMemory(idx);
+        }
+
+        @JavascriptInterface
+        public void clearChat() {
+            brain.clearHistory();
+        }
+
+        @JavascriptInterface
+        public void openAccessibilitySettings() {
+            controller.execute("open_settings", "accessibility", "");
+        }
+
+        @JavascriptInterface
+        public void requestPhonePermissions() {
+            mainHandler.post(() -> requestPermissions(
+                    new String[]{
+                            Manifest.permission.RECORD_AUDIO,
+                            Manifest.permission.READ_CONTACTS,
+                            Manifest.permission.CALL_PHONE
+                    },
+                    REQ_PHONE_PERMS
+            ));
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (speechRecognizer != null) speechRecognizer.destroy();
+        if (tts != null) {
+            tts.stop();
+            tts.shutdown();
+        }
+        executor.shutdownNow();
+        super.onDestroy();
     }
 }

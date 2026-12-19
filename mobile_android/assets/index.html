@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SRASTI Mobile AI</title>
+  <style>
+    :root {
+      --bg: #03070e;
+      --panel: rgba(9, 20, 36, 0.92);
+      --border: rgba(0, 229, 255, 0.24);
+      --cyan: #00e5ff;
+      --blue: #2979ff;
+      --amber: #ffb300;
+      --green: #00e676;
+      --text: #e6f4ff;
+      --muted: #7da3c4;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: radial-gradient(circle at 50% 15%, #091d36 0%, #03070e 65%);
+      color: var(--text);
+      font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      padding: 10px 12px 12px;
+      gap: 8px;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 12px;
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dot {
+      width: 10px; height: 10px; border-radius: 50%;
+      background: var(--cyan); box-shadow: 0 0 12px var(--cyan);
+      flex-shrink: 0;
+    }
+    .title { font-weight: 700; letter-spacing: 0.14em; font-size: 14px; color: var(--cyan); }
+    .sub { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .top-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .pill {
+      background: #071324;
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .pill.on { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 229, 255, 0.12); }
+    .pill.warn { border-color: var(--amber); color: var(--amber); }
+
+    .orb-box {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    canvas#orb { width: 152px; height: 152px; cursor: pointer; }
+    .state-tag {
+      font-size: 12px; font-weight: 700; letter-spacing: 0.18em;
+      text-transform: uppercase; color: var(--cyan);
+    }
+    .hint {
+      font-size: 12px; color: var(--muted); text-align: center;
+      min-height: 16px; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+    }
+    .voice-row {
+      display: flex; gap: 8px; width: 100%; justify-content: center; flex-wrap: wrap;
+      margin-top: 2px;
+    }
+    .talk-btn {
+      background: linear-gradient(135deg, var(--cyan), var(--blue));
+      color: #03101d; border: none; border-radius: 999px;
+      padding: 9px 18px; font-weight: 700; font-size: 13px;
+      box-shadow: 0 0 18px rgba(0, 229, 255, 0.25);
+    }
+    .talk-btn.listening {
+      background: linear-gradient(135deg, #ff5252, #ff9800);
+      color: #fff;
+    }
+
+    .chips {
+      display: flex; gap: 6px; overflow-x: auto; padding: 2px 0;
+      flex-shrink: 0; scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      background: #08172b; border: 1px solid var(--border);
+      color: #bfe7ff; padding: 6px 11px; border-radius: 999px;
+      font-size: 11px; white-space: nowrap; flex-shrink: 0;
+    }
+
+    .chat {
+      flex: 1; min-height: 0; overflow-y: auto;
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 14px; padding: 10px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .msg {
+      max-width: 88%; padding: 9px 12px; border-radius: 12px;
+      font-size: 13.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+    }
+    .msg.user {
+      align-self: flex-end;
+      background: rgba(41, 121, 255, 0.22);
+      border: 1px solid rgba(41, 121, 255, 0.5);
+    }
+    .msg.assistant {
+      align-self: flex-start;
+      background: rgba(0, 229, 255, 0.08);
+      border: 1px solid var(--border);
+    }
+
+    .input-bar {
+      display: flex; gap: 8px; flex-shrink: 0;
+    }
+    .input-bar input {
+      flex: 1; min-width: 0;
+      background: #061121; border: 1px solid var(--border);
+      border-radius: 999px; padding: 11px 14px;
+      color: var(--text); font-size: 14px; outline: none;
+    }
+    .send-btn {
+      background: linear-gradient(135deg, var(--cyan), var(--blue));
+      color: #03101d; border: none; border-radius: 999px;
+      padding: 0 18px; font-weight: 700; font-size: 13px;
+    }
+
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(2, 6, 14, 0.86);
+      display: none; align-items: center; justify-content: center; padding: 14px; z-index: 50;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 440px; max-height: 88vh; overflow-y: auto;
+      background: #071222; border: 1px solid var(--cyan);
+      border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 11px;
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); }
+    .field input, .field select {
+      background: #030812; border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px 10px; color: var(--text); font-size: 13px;
+    }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .mem-item {
+      background: #040c18; border: 1px solid var(--border);
+      border-radius: 9px; padding: 8px 10px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="topbar">
+      <div class="brand">
+        <div class="dot" id="statusDot"></div>
+        <div style="min-width:0">
+          <div class="title">SRASTI</div>
+          <div class="sub" id="statusSub">PHONE AI AGENT · READY</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="pill" onclick="openMemories()">Memory</button>
+        <button class="pill on" id="btnSettings" onclick="openSettings()">Settings</button>
+      </div>
+    </div>
+
+    <div class="orb-box">
+      <canvas id="orb" width="304" height="304" onclick="onOrbTap()"></canvas>
+      <div class="state-tag" id="stateLabel">IDLE</div>
+      <div class="hint" id="hintText">Tap the mic and talk in Hindi, Hinglish, or English.</div>
+      <div class="voice-row">
+        <button class="talk-btn" id="btnTalk" onclick="toggleTalk()">Tap to Talk</button>
+        <button class="pill on" id="btnLive" onclick="toggleLiveVoice()">Live Voice: ON</button>
+        <button class="pill" onclick="interruptAll()">Stop</button>
+      </div>
+    </div>
+
+    <div class="chips">
+      <button class="chip" onclick="sendPreset('Phone status aur battery batao')">Battery</button>
+      <button class="chip" onclick="sendPreset('Flashlight on karo')">Torch ON</button>
+      <button class="chip" onclick="sendPreset('Flashlight off karo')">Torch OFF</button>
+      <button class="chip" onclick="sendPreset('YouTube par Kesariya play karo')">YouTube</button>
+      <button class="chip" onclick="sendPreset('WhatsApp kholo')">WhatsApp</button>
+      <button class="chip" onclick="sendPreset('Home screen pe jao')">Home</button>
+      <button class="chip" onclick="sendPreset('Scroll down')">Scroll</button>
+      <button class="chip" onclick="sendPreset('Screen par kya likha hai')">Read Screen</button>
+    </div>
+
+    <div class="chat" id="chatBox"></div>
+
+    <form class="input-bar" onsubmit="onFormSubmit(event)">
+      <input id="txtInput" type="text" placeholder="Boliye ya likhiye (e.g. Flashlight on karo)..." autocomplete="off" />
+      <button class="send-btn" type="submit">Send</button>
+    </form>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-bg" id="settingsModal" onclick="closeModals()">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-head">
+        <strong style="color:var(--cyan)">SRASTI Phone Settings</strong>
+        <button class="pill" onclick="closeModals()">Close</button>
+      </div>
+      <div class="field">
+        <label>Your Name</label>
+        <input id="setUserName" placeholder="Sir / Aryan" />
+      </div>
+      <div class="field">
+        <label>Gemini API Key (for ChatGPT-style cloud AI & conversation)</label>
+        <input id="setApiKey" type="password" placeholder="Paste AIza... key (get free at aistudio.google.com)" />
+        <div class="sub" id="apiKeyStatus"></div>
+      </div>
+      <div class="field">
+        <label>Gemini Model</label>
+        <select id="setModel">
+          <option value="gemini-2.5-flash">gemini-2.5-flash (Recommended)</option>
+          <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Fastest)</option>
+          <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Voice Language (Speech & Replies)</label>
+        <select id="setLang">
+          <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
+          <option value="en-IN">Indian English (en-IN)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label class="pill"><input type="checkbox" id="setTts" /> Voice Replies (Speak)</label>
+        <label class="pill"><input type="checkbox" id="setLive" /> ChatGPT Live Voice Loop</label>
+      </div>
+      <div class="row">
+        <button class="pill on" onclick="saveSettingsForm()">Save Settings</button>
+        <button class="pill" onclick="SrastiNative.clearChat(); closeModals(); refreshBoot();">Clear Chat</button>
+      </div>
+      <hr style="border-color:var(--border);opacity:0.4" />
+      <div class="field">
+        <label>Phone Permissions & Full Screen Control</label>
+        <div class="row">
+          <button class="pill on" onclick="SrastiNative.openAccessibilitySettings()">Enable Screen Control (Accessibility)</button>
+          <button class="pill" onclick="SrastiNative.requestPhonePermissions()">Grant Mic / Contacts / Call</button>
+        </div>
+        <div class="sub" id="accInfo" style="margin-top:4px;white-space:normal"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Memory Modal -->
+  <div class="modal-bg" id="memoryModal" onclick="closeModals()">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-head">
+        <strong style="color:var(--cyan)">Phone Memory Vault</strong>
+        <button class="pill" onclick="closeModals()">Close</button>
+      </div>
+      <div class="row">
+        <input id="memKey" placeholder="Key (e.g. city)" style="flex:1;min-width:80px;background:#030812;border:1px solid var(--border);border-radius:8px;padding:7px;color:var(--text)" />
+        <input id="memVal" placeholder="Fact (e.g. I live in Delhi)" style="flex:2;min-width:120px;background:#030812;border:1px solid var(--border);border-radius:8px;padding:7px;color:var(--text)" />
+        <button class="pill on" onclick="addMem()">Add</button>
+      </div>
+      <div id="memList" style="display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow-y:auto"></div>
+    </div>
+  </div>
+
+  <script>
+    let boot = { settings: {}, memories: [], messages: [], phone_status: {} };
+    let orbMode = "idle"; // idle | listening | thinking | speaking
+    let micLevel = 0;
+
+    function refreshBoot() {
+      try {
+        boot = JSON.parse(SrastiNative.getBootstrap());
+      } catch (e) {
+        return;
+      }
+      renderMessages();
+      const s = boot.settings || {};
+      const ps = boot.phone_status || {};
+      const live = !!s.live_voice;
+      document.getElementById("btnLive").textContent = live ? "Live Voice: ON" : "Live Voice: OFF";
+      document.getElementById("btnLive").className = "pill " + (live ? "on" : "");
+      document.getElementById("btnSettings").className = "pill " + (s.has_api_key ? "on" : "warn");
+      document.getElementById("btnSettings").textContent = s.has_api_key ? "Settings" : "Add Gemini Key";
+      const bat = ps.battery_percent != null && ps.battery_percent >= 0 ? `BAT ${ps.battery_percent}%` : "PHONE";
+      const acc = ps.accessibility_enabled ? "CTRL ON" : "CTRL OFF";
+      const ai = s.has_api_key ? s.gemini_model : "OFFLINE MODE";
+      document.getElementById("statusSub").textContent = `${bat} · ${acc} · ${ai}`;
+    }
+
+    function renderMessages() {
+      const box = document.getElementById("chatBox");
+      box.innerHTML = "";
+      const msgs = boot.messages || [];
+      if (!msgs.length) {
+        const empty = document.createElement("div");
+        empty.className = "msg assistant";
+        empty.textContent = "Namaste! Main SRASTI hoon — ab sidhe aapke phone par. Tap to Talk dabaiye aur mujhse baat kariye ya koi phone kaam boliye!";
+        box.appendChild(empty);
+      } else {
+        for (const m of msgs) {
+          const el = document.createElement("div");
+          el.className = "msg " + (m.role === "user" ? "user" : "assistant");
+          el.textContent = m.content;
+          box.appendChild(el);
+        }
+      }
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setOrb(mode, hint) {
+      orbMode = mode;
+      document.getElementById("stateLabel").textContent = mode.toUpperCase();
+      if (hint !== undefined) document.getElementById("hintText").textContent = hint;
+      const btn = document.getElementById("btnTalk");
+      if (mode === "listening") {
+        btn.textContent = "Listening... (Tap Stop)";
+        btn.className = "talk-btn listening";
+      } else {
+        btn.textContent = "Tap to Talk";
+        btn.className = "talk-btn";
+      }
+    }
+
+    function sendUserText(text) {
+      const clean = (text || "").trim();
+      if (!clean) return;
+      boot.messages = [...(boot.messages || []), { role: "user", content: clean }];
+      renderMessages();
+      SrastiNative.sendMessage(clean);
+    }
+
+    function onFormSubmit(e) {
+      e.preventDefault();
+      const inp = document.getElementById("txtInput");
+      const val = inp.value;
+      inp.value = "";
+      sendUserText(val);
+    }
+
+    function sendPreset(cmd) {
+      sendUserText(cmd);
+    }
+
+    function toggleTalk() {
+      if (orbMode === "listening") {
+        SrastiNative.stopListening();
+      } else {
+        SrastiNative.startListening();
+      }
+    }
+
+    function onOrbTap() {
+      if (orbMode === "speaking" || orbMode === "listening") {
+        SrastiNative.interruptVoice();
+        if (orbMode === "speaking") SrastiNative.startListening();
+      } else {
+        SrastiNative.startListening();
+      }
+    }
+
+    function toggleLiveVoice() {
+      const next = !boot.settings.live_voice;
+      SrastiNative.saveSettings(JSON.stringify({ live_voice: next }));
+      refreshBoot();
+    }
+
+    function interruptAll() {
+      SrastiNative.interruptVoice();
+      setOrb("idle", "Stopped. Tap to Talk whenever ready.");
+    }
+
+    // Native callbacks
+    window.__srastiRefreshBoot = refreshBoot;
+    window.__srastiOnMicState = (st) => {
+      if (st === "listening") setOrb("listening", "Sun rahi hoon... boliye.");
+      else if (st === "processing") setOrb("thinking", "Samajh rahi hoon...");
+      else if (orbMode === "listening") setOrb("idle", "Tap to Talk or type below.");
+    };
+    window.__srastiOnMicLevel = (lvl) => { micLevel = lvl || 0; };
+    window.__srastiOnMicHint = (msg) => { document.getElementById("hintText").textContent = msg; };
+    window.__srastiOnPartialText = (txt) => { document.getElementById("hintText").textContent = '"' + txt + '"'; };
+    window.__srastiOnVoiceText = (txt) => {
+      document.getElementById("hintText").textContent = '"' + txt + '"';
+      sendUserText(txt);
+    };
+    window.__srastiOnThinking = (busy) => {
+      if (busy) setOrb("thinking", "Soch rahi hoon...");
+    };
+    window.__srastiOnReply = (reply) => {
+      boot.messages = [...(boot.messages || []), { role: "assistant", content: reply }];
+      renderMessages();
+      setOrb("idle", "Ready.");
+      refreshBoot();
+    };
+    window.__srastiOnTtsState = (st) => {
+      if (st === "speaking") setOrb("speaking", "Bol rahi hoon... (Tap Orb to interrupt)");
+      else if (orbMode === "speaking") setOrb("idle", "Ready.");
+    };
+
+    // Modals
+    function openSettings() {
+      refreshBoot();
+      const s = boot.settings || {};
+      const ps = boot.phone_status || {};
+      document.getElementById("setUserName").value = s.user_name || "Sir";
+      document.getElementById("setApiKey").value = "";
+      document.getElementById("apiKeyStatus").textContent = s.has_api_key
+        ? ("Saved key: " + s.masked_api_key + " (leave blank to keep)")
+        : "No Gemini API key saved yet — offline phone controls still work!";
+      document.getElementById("setModel").value = s.gemini_model || "gemini-2.5-flash";
+      document.getElementById("setLang").value = s.voice_lang || "hi-IN";
+      document.getElementById("setTts").checked = s.tts_enabled !== false;
+      document.getElementById("setLive").checked = s.live_voice !== false;
+      document.getElementById("accInfo").textContent =
+        "Screen Control (Accessibility): " + (ps.accessibility_enabled ? "ENABLED" : "OFF — tap button above & turn ON 'SRASTI Phone Control'")
+        + " | Contacts: " + (boot.contacts_granted ? "OK" : "Need permission")
+        + " | Call: " + (boot.call_granted ? "OK" : "Need permission");
+      document.getElementById("settingsModal").classList.add("open");
+    }
+
+    function saveSettingsForm() {
+      const payload = {
+        user_name: document.getElementById("setUserName").value.trim() || "Sir",
+        gemini_model: document.getElementById("setModel").value,
+        voice_lang: document.getElementById("setLang").value,
+        tts_enabled: document.getElementById("setTts").checked,
+        live_voice: document.getElementById("setLive").checked
+      };
+      const k = document.getElementById("setApiKey").value.trim();
+      if (k) payload.gemini_api_key = k;
+      SrastiNative.saveSettings(JSON.stringify(payload));
+      closeModals();
+      refreshBoot();
+    }
+
+    function openMemories() {
+      refreshBoot();
+      const list = document.getElementById("memList");
+      list.innerHTML = "";
+      (boot.memories || []).forEach((m, idx) => {
+        const div = document.createElement("div");
+        div.className = "mem-item";
+        const textWrap = document.createElement("div");
+        const keyEl = document.createElement("strong");
+        keyEl.textContent = m.key;
+        textWrap.appendChild(keyEl);
+        textWrap.appendChild(document.createTextNode(": " + m.content));
+        div.appendChild(textWrap);
+        const del = document.createElement("button");
+        del.className = "pill";
+        del.textContent = "Delete";
+        del.onclick = () => { SrastiNative.deleteMemory(idx); openMemories(); };
+        div.appendChild(del);
+        list.appendChild(div);
+      });
+      if (!(boot.memories || []).length) {
+        list.innerHTML = '<div class="sub">No memories saved on phone yet. Say "Remember that ..."</div>';
+      }
+      document.getElementById("memoryModal").classList.add("open");
+    }
+
+    function addMem() {
+      const k = document.getElementById("memKey").value.trim() || "note";
+      const v = document.getElementById("memVal").value.trim();
+      if (!v) return;
+      SrastiNative.addMemory(k, v);
+      document.getElementById("memKey").value = "";
+      document.getElementById("memVal").value = "";
+      openMemories();
+    }
+
+    function closeModals() {
+      document.getElementById("settingsModal").classList.remove("open");
+      document.getElementById("memoryModal").classList.remove("open");
+    }
+
+    // Animated JARVIS Core Orb
+    const canvas = document.getElementById("orb");
+    const ctx = canvas.getContext("2d");
+    let phase = 0;
+    function drawOrb() {
+      phase += orbMode === "thinking" ? 0.08 : orbMode === "speaking" ? 0.06 : 0.028;
+      const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
+      ctx.clearRect(0, 0, w, h);
+
+      const amp = orbMode === "listening" ? (0.35 + micLevel * 0.65)
+        : orbMode === "speaking" ? (0.45 + Math.abs(Math.sin(phase * 2.2)) * 0.45)
+        : orbMode === "thinking" ? 0.35 : 0.14;
+
+      const baseColor = orbMode === "listening" ? "0, 230, 118"
+        : orbMode === "thinking" ? "255, 179, 0"
+        : "0, 229, 255";
+
+      const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 122);
+      grad.addColorStop(0, `rgba(${baseColor}, ${0.55 + amp * 0.3})`);
+      grad.addColorStop(0.55, `rgba(${baseColor}, 0.16)`);
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 124, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let r = 0; r < 3; r++) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(phase * (r % 2 === 0 ? 1 : -1.3) + r);
+        ctx.strokeStyle = `rgba(${baseColor}, ${0.35 + r * 0.18})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        const rad = 58 + r * 20 + Math.sin(phase * 2 + r) * (6 * amp);
+        ctx.arc(0, 0, rad, 0.2, Math.PI * 1.65);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Sound bars ring
+      const bars = 36;
+      for (let i = 0; i < bars; i++) {
+        const a = (i / bars) * Math.PI * 2 + phase * 0.35;
+        const barLen = 6 + amp * 26 * (0.5 + 0.5 * Math.sin(phase * 3 + i * 0.7));
+        const r1 = 44, r2 = r1 + barLen;
+        ctx.strokeStyle = `rgba(${baseColor}, 0.8)`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+        ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+        ctx.stroke();
+      }
+      requestAnimationFrame(drawOrb);
+    }
+
+    refreshBoot();
+    drawOrb();
+  </script>
+</body>
+</html>

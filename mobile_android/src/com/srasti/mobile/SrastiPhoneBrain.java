@@ -1,0 +1,509 @@
+package com.srasti.mobile;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public class SrastiPhoneBrain {
+    private static final String PREFS = "srasti_standalone_prefs";
+    private final SharedPreferences prefs;
+    private final SrastiPhoneController controller;
+
+    public SrastiPhoneBrain(Context context, SrastiPhoneController controller) {
+        this.prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.controller = controller;
+    }
+
+    public JSONObject getSettings() {
+        JSONObject s = new JSONObject();
+        try {
+            String apiKey = prefs.getString("gemini_api_key", "");
+            s.put("has_api_key", !apiKey.isEmpty());
+            s.put("masked_api_key", maskKey(apiKey));
+            s.put("gemini_model", prefs.getString("gemini_model", "gemini-2.5-flash"));
+            s.put("user_name", prefs.getString("user_name", "Sir"));
+            s.put("voice_lang", prefs.getString("voice_lang", "hi-IN"));
+            s.put("tts_enabled", prefs.getBoolean("tts_enabled", true));
+            s.put("live_voice", prefs.getBoolean("live_voice", true));
+            s.put("speech_rate", (double) prefs.getFloat("speech_rate", 1.04f));
+        } catch (Exception ignored) {}
+        return s;
+    }
+
+    public void saveSettings(JSONObject upd) {
+        SharedPreferences.Editor ed = prefs.edit();
+        if (upd.has("gemini_api_key")) {
+            String key = upd.optString("gemini_api_key", "").trim();
+            if (!key.isEmpty()) ed.putString("gemini_api_key", key);
+        }
+        if (upd.optBoolean("clear_api_key", false)) {
+            ed.remove("gemini_api_key");
+        }
+        if (upd.has("gemini_model")) ed.putString("gemini_model", upd.optString("gemini_model", "gemini-2.5-flash"));
+        if (upd.has("user_name")) ed.putString("user_name", upd.optString("user_name", "Sir"));
+        if (upd.has("voice_lang")) ed.putString("voice_lang", upd.optString("voice_lang", "hi-IN"));
+        if (upd.has("tts_enabled")) ed.putBoolean("tts_enabled", upd.optBoolean("tts_enabled", true));
+        if (upd.has("live_voice")) ed.putBoolean("live_voice", upd.optBoolean("live_voice", true));
+        if (upd.has("speech_rate")) ed.putFloat("speech_rate", (float) upd.optDouble("speech_rate", 1.04));
+        ed.apply();
+    }
+
+    public JSONArray getMemories() {
+        try {
+            return new JSONArray(prefs.getString("memories_json", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    public void addMemory(String key, String content) {
+        try {
+            JSONArray arr = getMemories();
+            JSONObject item = new JSONObject();
+            item.put("key", key == null || key.trim().isEmpty() ? "note" : key.trim());
+            item.put("content", content == null ? "" : content.trim());
+            arr.put(item);
+            prefs.edit().putString("memories_json", arr.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public void deleteMemory(int index) {
+        try {
+            JSONArray arr = getMemories();
+            JSONArray next = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                if (i != index) next.put(arr.get(i));
+            }
+            prefs.edit().putString("memories_json", next.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public JSONArray getHistory() {
+        try {
+            return new JSONArray(prefs.getString("chat_history_json", "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    public void clearHistory() {
+        prefs.edit().putString("chat_history_json", "[]").apply();
+    }
+
+    private void appendHistory(String role, String content) {
+        try {
+            JSONArray arr = getHistory();
+            JSONObject msg = new JSONObject();
+            msg.put("role", role);
+            msg.put("content", content);
+            arr.put(msg);
+            JSONArray trimmed = new JSONArray();
+            int start = Math.max(0, arr.length() - 24);
+            for (int i = start; i < arr.length(); i++) {
+                trimmed.put(arr.get(i));
+            }
+            prefs.edit().putString("chat_history_json", trimmed.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public JSONObject processMessage(String rawText) {
+        JSONObject out = new JSONObject();
+        String text = rawText == null ? "" : rawText.trim();
+        if (text.isEmpty()) {
+            try {
+                out.put("ok", false);
+                out.put("reply", "Boliye, main sun rahi hoon.");
+            } catch (Exception ignored) {}
+            return out;
+        }
+        appendHistory("user", text);
+
+        String reply;
+        String fastReply = tryFastPhoneCommand(text);
+        if (fastReply != null) {
+            reply = fastReply;
+        } else {
+            String apiKey = prefs.getString("gemini_api_key", "").trim();
+            if (!apiKey.isEmpty()) {
+                reply = callGeminiWithTools(apiKey, text);
+            } else {
+                reply = offlineFallbackReply(text);
+            }
+        }
+
+        appendHistory("assistant", reply);
+        try {
+            out.put("ok", true);
+            out.put("reply", reply);
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private String tryFastPhoneCommand(String raw) {
+        String low = raw.toLowerCase(Locale.ROOT).trim();
+
+        // Remember command
+        Matcher mRem = Pattern.compile("^(?:remember(?:\\s+that)?|yaad\\s+rakhna(?:\\s+ki)?)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        if (mRem.find()) {
+            String fact = mRem.group(1).trim();
+            addMemory("user_note", fact);
+            return "Ji, maine yaad rakh liya hai: " + fact;
+        }
+
+        // Flashlight / Torch
+        if (low.contains("flashlight") || low.contains("torch") || low.contains("फ्लैशलाइट") || low.contains("टॉर्च")) {
+            boolean off = low.contains("off") || low.contains("band") || low.contains("बंद") || low.contains("stop");
+            JSONObject r = controller.execute("flashlight", "", off ? "off" : "on");
+            return r.optString("note", r.optString("error", "Done."));
+        }
+
+        // Phone battery / status
+        if (low.contains("battery") || low.contains("बैटरी") || low.contains("phone status") || low.contains("mobile status")) {
+            JSONObject r = controller.execute("phone_status", "", "");
+            return r.optString("note", r.optString("error", "Done."));
+        }
+
+        // YouTube search / play
+        Matcher mYtHi = Pattern.compile("(?:youtube\\s+(?:par|pe|me|mein)\\s+)(.+?)\\s+(?:play|chalao|sunao|lagao|bajao|kholo|search)(?:\\s+karo)?$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        Matcher mYtEn = Pattern.compile("^(?:play|search)\\s+(.+?)\\s+(?:on|in)\\s+youtube$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        boolean ytHi = mYtHi.find();
+        boolean ytEn = !ytHi && mYtEn.find();
+        if (ytHi || ytEn) {
+            String q = ytHi ? mYtHi.group(1).trim() : mYtEn.group(1).trim();
+            JSONObject r = controller.execute("play_youtube", q, "");
+            return r.optString("note", r.optString("error", "Done."));
+        }
+
+        // Call person or number
+        Matcher mCallHi = Pattern.compile("^(.+?)\\s+ko\\s+(?:phone\\s+)?call\\s+(?:karo|lagao|kar\\s+do)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        Matcher mCallEn = Pattern.compile("^(?:please\\s+)?(?:call|dial)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        boolean callHi = mCallHi.find();
+        boolean callEn = !callHi && mCallEn.find();
+        if (callHi || callEn) {
+            String who = callHi ? mCallHi.group(1).trim() : mCallEn.group(1).trim();
+            JSONObject r = controller.execute("call", who, "");
+            return r.optString("note", r.optString("error", "Done."));
+        }
+
+        // WhatsApp message
+        Matcher mWaHi = Pattern.compile("(?:whatsapp\\s+(?:par|pe|me|mein)\\s+)?(.+?)\\s+ko\\s+(?:whatsapp\\s+(?:par|pe|me|mein)\\s+)?(?:message|msg)\\s+(?:bhejo|karo|send\\s+karo)\\s*(?:ki|that|:)?\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        Matcher mWaEn = Pattern.compile("^(?:send\\s+(?:a\\s+)?whatsapp\\s+(?:message\\s+)?to|whatsapp)\\s+(.+?)\\s+(?:saying|that|:)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        boolean waHi = mWaHi.find();
+        boolean waEn = !waHi && mWaEn.find();
+        if (waHi || waEn) {
+            String rec = waHi ? mWaHi.group(1).trim() : mWaEn.group(1).trim();
+            String msg = waHi ? mWaHi.group(2).trim() : mWaEn.group(2).trim();
+            JSONObject r = controller.execute("whatsapp_message", rec, msg);
+            return r.optString("note", r.optString("error", "Done."));
+        }
+
+        // Volume control
+        if (low.contains("volume") || low.contains("awaz") || low.contains("आवाज़") || low.contains("mute") || low.contains("unmute")) {
+            if (low.contains("unmute")) return controller.execute("volume", "unmute", "").optString("note");
+            if (low.contains("mute")) return controller.execute("volume", "mute", "").optString("note");
+            Matcher mPct = Pattern.compile("(\\d{1,3})\\s*%?").matcher(low);
+            if (mPct.find() && !low.contains("up") && !low.contains("down")) {
+                return controller.execute("volume", "set", mPct.group(1)).optString("note");
+            }
+            if (low.contains("up") || low.contains("badha") || low.contains("zyada") || low.contains("tez") || low.contains("high")) {
+                return controller.execute("volume", "up", "").optString("note");
+            }
+            if (low.contains("down") || low.contains("kam") || low.contains("slow") || low.contains("low") || low.contains("ghata")) {
+                return controller.execute("volume", "down", "").optString("note");
+            }
+        }
+
+        // Media playback
+        if (low.contains("gaana") || low.contains("song") || low.contains("music") || low.contains("media")) {
+            if (low.contains("next") || low.contains("agla")) return controller.execute("media", "next", "").optString("note");
+            if (low.contains("prev") || low.contains("pichla")) return controller.execute("media", "previous", "").optString("note");
+            if (low.contains("pause") || low.contains("band") || low.contains("rok") || low.contains("stop")) return controller.execute("media", "pause", "").optString("note");
+            if (low.contains("play") || low.contains("chala")) return controller.execute("media", "play_pause", "").optString("note");
+        }
+
+        // Alarm / Timer
+        if (low.contains("alarm") || low.contains("अलार्म")) {
+            Matcher mTime = Pattern.compile("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|baje)?", Pattern.CASE_INSENSITIVE).matcher(low);
+            if (mTime.find()) {
+                int h = Integer.parseInt(mTime.group(1));
+                int m = mTime.group(2) != null ? Integer.parseInt(mTime.group(2)) : 0;
+                String ampm = mTime.group(3) != null ? mTime.group(3).toLowerCase(Locale.ROOT) : "";
+                if ("pm".equals(ampm) && h < 12) h += 12;
+                if ("am".equals(ampm) && h == 12) h = 0;
+                if ((low.contains("shaam") || low.contains("night") || low.contains("raat")) && h < 12) h += 12;
+                return controller.execute("set_alarm", h + ":" + m, "SRASTI Alarm").optString("note");
+            }
+        }
+        if (low.contains("timer") || low.contains("टाइमर")) {
+            Matcher mSec = Pattern.compile("(\\d+)\\s*(min|minute|minutes|sec|second|seconds|hr|hour)?", Pattern.CASE_INSENSITIVE).matcher(low);
+            if (mSec.find()) {
+                int val = Integer.parseInt(mSec.group(1));
+                String unit = mSec.group(2) != null ? mSec.group(2).toLowerCase(Locale.ROOT) : "sec";
+                int sec = unit.startsWith("min") ? val * 60 : unit.startsWith("h") ? val * 3600 : val;
+                return controller.execute("set_timer", String.valueOf(sec), "SRASTI Timer").optString("note");
+            }
+        }
+
+        // Accessibility & Navigation actions
+        if (low.equals("home") || low.contains("home screen") || low.contains("होम स्क्रीन")) {
+            JSONObject r = controller.execute("home", "", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.equals("back") || low.equals("go back") || low.contains("peeche jao") || low.contains("back jao")) {
+            JSONObject r = controller.execute("back", "", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.contains("recent apps") || low.equals("recents")) {
+            JSONObject r = controller.execute("recents", "", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.contains("notification")) {
+            JSONObject r = controller.execute("notifications", "", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.contains("screenshot")) {
+            JSONObject r = controller.execute("screenshot", "", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.contains("lock phone") || low.contains("lock screen") || low.contains("screen lock")) {
+            JSONObject r = controller.execute("lock_screen", "", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.contains("scroll down") || low.contains("niche scroll") || low.contains("neeche scroll")) {
+            JSONObject r = controller.execute("scroll", "down", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.contains("scroll up") || low.contains("upar scroll")) {
+            JSONObject r = controller.execute("scroll", "up", "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+        if (low.contains("read screen") || low.contains("screen padho") || low.contains("screen par kya")) {
+            JSONObject r = controller.execute("read_screen", "", "");
+            return r.optBoolean("ok") ? ("Screen par yeh hai:\n" + r.optString("note")) : r.optString("error");
+        }
+        Matcher mClick = Pattern.compile("^(?:click|tap)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        if (mClick.find()) {
+            JSONObject r = controller.execute("click_text", mClick.group(1).trim(), "");
+            return r.optBoolean("ok") ? r.optString("note") : r.optString("error");
+        }
+
+        // Settings panels
+        if (low.contains("wifi settings") || low.contains("wi-fi settings")) return controller.execute("open_settings", "wifi", "").optString("note");
+        if (low.contains("bluetooth settings")) return controller.execute("open_settings", "bluetooth", "").optString("note");
+        if (low.contains("accessibility settings") || low.contains("accessibility kholo")) return controller.execute("open_settings", "accessibility", "").optString("note");
+
+        // Open phone apps
+        Matcher mOpenHi = Pattern.compile("^(.+?)\\s+(?:kholo|khol\\s+do|open\\s+karo|chalao)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        Matcher mOpenEn = Pattern.compile("^(?:open|launch|start)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw);
+        boolean openHi = mOpenHi.find();
+        boolean openEn = !openHi && mOpenEn.find();
+        if (openHi || openEn) {
+            String target = (openHi ? mOpenHi.group(1) : mOpenEn.group(1)).trim();
+            target = target.replaceAll("^(?i)(my|the|mera|meri|phone\\s+mein|mobile\\s+mein)\\s+", "").trim();
+            if (target.contains(".") && !target.contains(" ")) {
+                return controller.execute("open_url", target, "").optString("note");
+            }
+            JSONObject r = controller.execute("open_app", target, "");
+            if (r.optBoolean("ok")) return r.optString("note");
+            if (target.equalsIgnoreCase("google")) return controller.execute("open_url", "https://www.google.com", "").optString("note");
+            return r.optString("error");
+        }
+
+        return null;
+    }
+
+    private String callGeminiWithTools(String apiKey, String userMessage) {
+        String model = prefs.getString("gemini_model", "gemini-2.5-flash");
+        String userName = prefs.getString("user_name", "Sir");
+        try {
+            JSONObject phoneStatus = controller.execute("phone_status", "", "");
+            StringBuilder memBuf = new StringBuilder();
+            JSONArray mems = getMemories();
+            for (int i = 0; i < mems.length(); i++) {
+                JSONObject m = mems.getJSONObject(i);
+                memBuf.append("- ").append(m.optString("key")).append(": ").append(m.optString("content")).append("\n");
+            }
+            String nowStr = new SimpleDateFormat("EEE, dd MMM yyyy hh:mm a", Locale.US).format(new Date());
+            String sysPrompt = "You are SRASTI, a personal AI mobile assistant inspired by JARVIS. "
+                    + "Speak naturally like a real, warm, intelligent, slightly witty female AI companion in Hindi/Hinglish or English matching the user's language. "
+                    + "Keep spoken responses crisp, helpful, and natural (no robotic command-line phrasing). "
+                    + "You run directly on the user's Android phone and can control the phone using control_phone and save facts with save_memory. "
+                    + "Never invent phone actions you didn't call. Current time: " + nowStr + ". "
+                    + "User name: " + userName + ". Phone status: " + phoneStatus.optString("note") + "\n"
+                    + "User memories:\n" + (memBuf.length() > 0 ? memBuf.toString() : "None yet.");
+
+            JSONArray contents = new JSONArray();
+            JSONArray hist = getHistory();
+            int start = Math.max(0, hist.length() - 12);
+            for (int i = start; i < hist.length(); i++) {
+                JSONObject h = hist.getJSONObject(i);
+                String role = "assistant".equals(h.optString("role")) ? "model" : "user";
+                JSONObject item = new JSONObject();
+                item.put("role", role);
+                item.put("parts", new JSONArray().put(new JSONObject().put("text", h.optString("content"))));
+                contents.put(item);
+            }
+            if (contents.length() == 0) {
+                contents.put(new JSONObject()
+                        .put("role", "user")
+                        .put("parts", new JSONArray().put(new JSONObject().put("text", userMessage))));
+            }
+
+            JSONArray tools = buildGeminiTools();
+
+            for (int turn = 0; turn < 4; turn++) {
+                JSONObject body = new JSONObject();
+                body.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sysPrompt))));
+                body.put("contents", contents);
+                body.put("tools", tools);
+
+                JSONObject resp = postJson(
+                        "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
+                        body
+                );
+                if (resp.has("error")) {
+                    return "Gemini error: " + resp.getJSONObject("error").optString("message", "API request failed");
+                }
+                JSONArray cands = resp.optJSONArray("candidates");
+                if (cands == null || cands.length() == 0) {
+                    return "Main abhi samajh nahi paayi, ek baar phir boliye.";
+                }
+                JSONObject contentObj = cands.getJSONObject(0).optJSONObject("content");
+                if (contentObj == null) return "Done.";
+                JSONArray parts = contentObj.optJSONArray("parts");
+                if (parts == null) return "Done.";
+
+                JSONArray toolResponses = new JSONArray();
+                StringBuilder textOut = new StringBuilder();
+                for (int p = 0; p < parts.length(); p++) {
+                    JSONObject part = parts.getJSONObject(p);
+                    if (part.has("text")) {
+                        textOut.append(part.getString("text"));
+                    }
+                    if (part.has("functionCall")) {
+                        JSONObject fc = part.getJSONObject("functionCall");
+                        String fname = fc.optString("name");
+                        JSONObject fargs = fc.optJSONObject("args");
+                        if (fargs == null) fargs = new JSONObject();
+                        JSONObject result;
+                        if ("control_phone".equals(fname)) {
+                            result = controller.execute(
+                                    fargs.optString("action", ""),
+                                    fargs.optString("target", ""),
+                                    fargs.optString("value", "")
+                            );
+                        } else if ("save_memory".equals(fname)) {
+                            addMemory(fargs.optString("key", "preference"), fargs.optString("content", ""));
+                            result = new JSONObject().put("ok", true).put("note", "Saved to phone memory.");
+                        } else {
+                            result = new JSONObject().put("ok", false).put("error", "Unknown tool");
+                        }
+                        toolResponses.put(new JSONObject().put("functionResponse",
+                                new JSONObject().put("name", fname).put("response", result)));
+                    }
+                }
+
+                if (toolResponses.length() == 0) {
+                    String finalTxt = textOut.toString().trim();
+                    return finalTxt.isEmpty() ? "Ho gaya." : finalTxt;
+                }
+                contents.put(contentObj);
+                contents.put(new JSONObject().put("role", "user").put("parts", toolResponses));
+            }
+            return "Task complete kar diya hai.";
+        } catch (Exception e) {
+            return "Cloud connection error (" + (e.getMessage() != null ? e.getMessage() : "network") + "). Offline phone commands abhi bhi kaam kar rahe hain.";
+        }
+    }
+
+    private JSONArray buildGeminiTools() throws Exception {
+        JSONObject controlDecl = new JSONObject()
+                .put("name", "control_phone")
+                .put("description", "Control the user's Android phone: open_app, play_youtube, open_url, search_web, call, whatsapp_message, flashlight (value: on/off), volume (target: up/down/mute/unmute/set, value: 0-100), media (target: play_pause/next/previous/pause), set_alarm (target: HH:MM, value: label), set_timer (target: seconds, value: label), open_settings (target: wifi/bluetooth/display/accessibility/main), phone_status, vibrate, home, back, recents, notifications, quick_settings, screenshot, lock_screen, scroll (target: up/down), click_text (target: label), read_screen.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("action", new JSONObject().put("type", "STRING"))
+                                .put("target", new JSONObject().put("type", "STRING"))
+                                .put("value", new JSONObject().put("type", "STRING")))
+                        .put("required", new JSONArray().put("action")));
+
+        JSONObject memDecl = new JSONObject()
+                .put("name", "save_memory")
+                .put("description", "Save a user preference, name, or personal note permanently on the phone.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("key", new JSONObject().put("type", "STRING"))
+                                .put("content", new JSONObject().put("type", "STRING")))
+                        .put("required", new JSONArray().put("key").put("content")));
+
+        return new JSONArray().put(
+                new JSONObject().put("functionDeclarations", new JSONArray().put(controlDecl).put(memDecl))
+        );
+    }
+
+    private JSONObject postJson(String urlStr, JSONObject payload) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+        conn.setRequestMethod("POST");
+        conn.setConnectTimeout(12000);
+        conn.setReadTimeout(25000);
+        conn.setDoOutput(true);
+        conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+        try (OutputStream os = conn.getOutputStream()) {
+            os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        int code = conn.getResponseCode();
+        InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        StringBuilder sb = new StringBuilder();
+        if (is != null) {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+        }
+        conn.disconnect();
+        return new JSONObject(sb.length() > 0 ? sb.toString() : "{}");
+    }
+
+    private String offlineFallbackReply(String text) {
+        String low = text.toLowerCase(Locale.ROOT);
+        String userName = prefs.getString("user_name", "Sir");
+        if (low.contains("kaise ho") || low.contains("how are you") || low.contains("kya hal")) {
+            return "Main bilkul badhiya hoon " + userName + "! Aap bataiye, phone par aaj kya kaam karna hai?";
+        }
+        if (low.matches("^(hi|hello|hey|hey srasti|namaste|suno).*")) {
+            return "Haanji " + userName + ", main yahin hoon! Boliye kya kholna hai ya kis topic par baat karein?";
+        }
+        if (low.contains("time") || low.contains("samay") || low.contains("kitne baje")) {
+            return "Abhi " + new SimpleDateFormat("hh:mm a", Locale.US).format(new Date()) + " ho rahe hain.";
+        }
+        if (low.contains("date") || low.contains("tarikh") || low.contains("aaj kya")) {
+            return "Aaj " + new SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.US).format(new Date()) + " hai.";
+        }
+        if (low.contains("thank") || low.contains("shukriya")) {
+            return "Anytime " + userName + "! Aur kuch kaam ho to bas bol dijiye.";
+        }
+        return "Phone commands (jaise YouTube, WhatsApp, Call, Flashlight, Alarm, Volume, Home/Back) bina internet aur bina laptop ke chal rahe hain. ChatGPT jaisi deep baat karne ke liye upar Settings mein apni Gemini API key save kar dijiye!";
+    }
+
+    private String maskKey(String key) {
+        if (key == null || key.length() < 8) return key == null || key.isEmpty() ? "" : "****";
+        return key.substring(0, 4) + "..." + key.substring(key.length() - 4);
+    }
+}
