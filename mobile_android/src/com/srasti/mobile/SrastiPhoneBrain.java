@@ -35,7 +35,12 @@ public class SrastiPhoneBrain {
             String apiKey = prefs.getString("gemini_api_key", "");
             s.put("has_api_key", !apiKey.isEmpty());
             s.put("masked_api_key", maskKey(apiKey));
-            s.put("gemini_model", prefs.getString("gemini_model", "gemini-2.5-flash"));
+            String savedModel = prefs.getString("gemini_model", "gemini-3.8-flash");
+            if (savedModel.startsWith("gemini-2.")) {
+                savedModel = "gemini-3.8-flash";
+                prefs.edit().putString("gemini_model", savedModel).apply();
+            }
+            s.put("gemini_model", savedModel);
             s.put("user_name", prefs.getString("user_name", "Sir"));
             s.put("voice_lang", prefs.getString("voice_lang", "hi-IN"));
             s.put("tts_enabled", prefs.getBoolean("tts_enabled", true));
@@ -54,7 +59,7 @@ public class SrastiPhoneBrain {
         if (upd.optBoolean("clear_api_key", false)) {
             ed.remove("gemini_api_key");
         }
-        if (upd.has("gemini_model")) ed.putString("gemini_model", upd.optString("gemini_model", "gemini-2.5-flash"));
+        if (upd.has("gemini_model")) ed.putString("gemini_model", upd.optString("gemini_model", "gemini-3.8-flash"));
         if (upd.has("user_name")) ed.putString("user_name", upd.optString("user_name", "Sir"));
         if (upd.has("voice_lang")) ed.putString("voice_lang", upd.optString("voice_lang", "hi-IN"));
         if (upd.has("tts_enabled")) ed.putBoolean("tts_enabled", upd.optBoolean("tts_enabled", true));
@@ -328,7 +333,11 @@ public class SrastiPhoneBrain {
     }
 
     private String callGeminiWithTools(String apiKey, String userMessage) {
-        String model = prefs.getString("gemini_model", "gemini-2.5-flash");
+        String model = prefs.getString("gemini_model", "gemini-3.8-flash");
+        if (model.startsWith("gemini-2.")) {
+            model = "gemini-3.8-flash";
+            prefs.edit().putString("gemini_model", model).apply();
+        }
         String userName = prefs.getString("user_name", "Sir");
         try {
             JSONObject phoneStatus = controller.execute("phone_status", "", "");
@@ -378,12 +387,22 @@ public class SrastiPhoneBrain {
                         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
                         body
                 );
-                if (resp.has("error") && !"gemini-2.0-flash".equals(model)) {
-                    model = "gemini-2.0-flash";
+                if (resp.has("error") && !"gemini-3.8-flash".equals(model)) {
+                    model = "gemini-3.8-flash";
                     resp = postJson(
                             "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
                             body
                     );
+                }
+                if (resp.has("error") && "gemini-3.8-flash".equals(model)) {
+                    String errMsg = resp.getJSONObject("error").optString("message", "");
+                    if (errMsg.toLowerCase(Locale.ROOT).contains("not found") || errMsg.toLowerCase(Locale.ROOT).contains("no longer available")) {
+                        model = "gemini-3.6-flash";
+                        resp = postJson(
+                                "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
+                                body
+                        );
+                    }
                 }
                 if (resp.has("error")) {
                     return "Gemini key mein issue lag raha hai: " + resp.getJSONObject("error").optString("message", "API request failed");
@@ -401,6 +420,9 @@ public class SrastiPhoneBrain {
                 StringBuilder textOut = new StringBuilder();
                 for (int p = 0; p < parts.length(); p++) {
                     JSONObject part = parts.getJSONObject(p);
+                    if (part.optBoolean("thought", false)) {
+                        continue;
+                    }
                     if (part.has("text")) {
                         textOut.append(part.getString("text"));
                     }
