@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -16,6 +18,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -45,6 +48,8 @@ public class MainActivity extends Activity {
     private volatile boolean userStoppedVoice = false;
     private volatile boolean liveSessionActive = false;
     private volatile boolean modalPaused = false;
+    private volatile boolean isForeground = true;
+    private String ttsStatusText = "Initializing...";
     private boolean pendingListenAfterPerm = false;
     private final Runnable retryListenTask = this::startVoiceInput;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -83,9 +88,20 @@ public class MainActivity extends Activity {
     }
 
     private void initTts() {
-        tts = new TextToSpeech(this, status -> {
+        initTtsWithEngine(null);
+    }
+
+    private void initTtsWithEngine(String enginePkg) {
+        TextToSpeech.OnInitListener listener = status -> {
             if (status == TextToSpeech.SUCCESS) {
                 ttsReady = true;
+                ttsStatusText = "Ready" + (enginePkg != null ? " (" + enginePkg + ")" : "");
+                try {
+                    tts.setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build());
+                } catch (Exception ignored) {}
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override
                     public void onStart(String utteranceId) {
@@ -95,7 +111,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void onDone(String utteranceId) {
                         emitJs("window.__srastiOnTtsState && window.__srastiOnTtsState('idle')");
-                        if ("reply_utter".equals(utteranceId) && !userStoppedVoice && !modalPaused) {
+                        if ("reply_utter".equals(utteranceId) && !userStoppedVoice && !modalPaused && isForeground) {
                             boolean live = brain.getSettings().optBoolean("live_voice", true);
                             if (live && liveSessionActive) {
                                 mainHandler.postDelayed(retryListenTask, 280);
@@ -106,28 +122,104 @@ public class MainActivity extends Activity {
                     @Override
                     public void onError(String utteranceId) {
                         emitJs("window.__srastiOnTtsState && window.__srastiOnTtsState('idle')");
+                        if ("reply_utter".equals(utteranceId) && !userStoppedVoice && !modalPaused && isForeground) {
+                            boolean live = brain.getSettings().optBoolean("live_voice", true);
+                            if (live && liveSessionActive) {
+                                mainHandler.postDelayed(retryListenTask, 350);
+                            }
+                        }
                     }
                 });
+                emitJs("window.__srastiRefreshBoot && window.__srastiRefreshBoot()");
+            } else if (enginePkg == null) {
+                ttsStatusText = "Trying Google TTS...";
+                initTtsWithEngine("com.google.android.tts");
+            } else {
+                ttsReady = false;
+                ttsStatusText = "TTS unavailable (using fallback)";
+                emitJs("window.__srastiRefreshBoot && window.__srastiRefreshBoot()");
             }
-        });
+        };
+        tts = enginePkg == null ? new TextToSpeech(this, listener) : new TextToSpeech(this, listener, enginePkg);
+    }
+
+    private void applyBestTtsLanguage(Locale primary) {
+        Locale[] candidates = new Locale[]{
+                primary,
+                new Locale("hi", "IN"),
+                new Locale("en", "IN"),
+                Locale.ENGLISH,
+                Locale.US,
+                Locale.getDefault()
+        };
+        for (Locale loc : candidates) {
+            if (loc == null) continue;
+            int res = tts.setLanguage(loc);
+            if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
+                try {
+                    if (tts.getVoices() != null) {
+                        String langCode = loc.getLanguage();
+                        for (Voice v : tts.getVoices()) {
+                            String vName = v.getName() == null ? "" : v.getName().toLowerCase(Locale.ROOT);
+                            if (v.getLocale() != null && langCode.equals(v.getLocale().getLanguage())
+                                    && (vName.contains("female") || vName.contains("-in-") || vName.contains("hia") || vName.contains("ene"))) {
+                                tts.setVoice(v);
+                                break;
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                return;
+            }
+        }
     }
 
     private void speakText(String text, String utteranceId) {
-        if (!ttsReady || text == null || text.trim().isEmpty()) return;
-        if (!brain.getSettings().optBoolean("tts_enabled", true)) return;
-        String clean = text.replaceAll("[*`#_]", "").trim();
-        if (clean.length() > 900) clean = clean.substring(0, 900);
-        boolean hasDevanagari = clean.matches(".*[\\u0900-\\u097F].*");
-        String prefLang = brain.getSettings().optString("voice_lang", "hi-IN");
-        Locale targetLocale = hasDevanagari ? new Locale("hi", "IN") : Locale.forLanguageTag(prefLang);
-        int res = tts.setLanguage(targetLocale);
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            tts.setLanguage(new Locale("en", "IN"));
-        }
-        float rate = (float) brain.getSettings().optDouble("speech_rate", 1.04);
-        tts.setSpeechRate(Math.max(0.75f, Math.min(1.5f, rate)));
-        tts.setPitch(1.06f);
-        tts.speak(clean, TextToSpeech.QUEUE_FLUSH, null, utteranceId);
+        mainHandler.post(() -> {
+            if (text == null || text.trim().isEmpty()) return;
+            if (!brain.getSettings().optBoolean("tts_enabled", true)) {
+                if (liveSessionActive && !userStoppedVoice && !modalPaused && isForeground && brain.getSettings().optBoolean("live_voice", true)) {
+                    mainHandler.postDelayed(retryListenTask, 350);
+                }
+                return;
+            }
+            String clean = text.replaceAll("[*`#_]", "").trim();
+            if (clean.length() > 900) clean = clean.substring(0, 900);
+
+            if (speechRecognizer != null) {
+                try { speechRecognizer.cancel(); } catch (Exception ignored) {}
+                isListening = false;
+            }
+
+            if (!ttsReady || tts == null) {
+                emitJs("window.__srastiFallbackSpeak && window.__srastiFallbackSpeak(" + JSONObject.quote(clean) + ")");
+                if (liveSessionActive && !userStoppedVoice && !modalPaused && isForeground && brain.getSettings().optBoolean("live_voice", true)) {
+                    mainHandler.postDelayed(retryListenTask, 1200);
+                }
+                return;
+            }
+
+            boolean hasDevanagari = clean.matches(".*[\\u0900-\\u097F].*");
+            String prefLang = brain.getSettings().optString("voice_lang", "hi-IN");
+            Locale targetLocale = hasDevanagari ? new Locale("hi", "IN") : Locale.forLanguageTag(prefLang);
+            applyBestTtsLanguage(targetLocale);
+
+            float rate = (float) brain.getSettings().optDouble("speech_rate", 1.04);
+            tts.setSpeechRate(Math.max(0.75f, Math.min(1.5f, rate)));
+            tts.setPitch(1.06f);
+
+            Bundle params = new Bundle();
+            params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f);
+
+            int speakRes = tts.speak(clean, TextToSpeech.QUEUE_FLUSH, params, utteranceId);
+            if (speakRes != TextToSpeech.SUCCESS) {
+                emitJs("window.__srastiFallbackSpeak && window.__srastiFallbackSpeak(" + JSONObject.quote(clean) + ")");
+                if (liveSessionActive && !userStoppedVoice && !modalPaused && isForeground && brain.getSettings().optBoolean("live_voice", true)) {
+                    mainHandler.postDelayed(retryListenTask, 1000);
+                }
+            }
+        });
     }
 
     private void stopTts() {
@@ -297,6 +389,8 @@ public class MainActivity extends Activity {
                 res.put("memories", brain.getMemories());
                 res.put("messages", brain.getHistory());
                 res.put("phone_status", controller.execute("phone_status", "", ""));
+                res.put("tts_ready", ttsReady);
+                res.put("tts_status", ttsStatusText);
                 res.put("mic_granted", checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED);
                 res.put("contacts_granted", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
                 res.put("call_granted", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED);
@@ -315,14 +409,13 @@ public class MainActivity extends Activity {
                 emitJs("window.__srastiOnThinking && window.__srastiOnThinking(false)");
                 String reply = result.optString("reply", "Done.");
                 emitJs("window.__srastiOnReply && window.__srastiOnReply(" + JSONObject.quote(reply) + ")");
-                boolean ttsOn = ttsReady && brain.getSettings().optBoolean("tts_enabled", true);
-                if (ttsOn) {
-                    speakText(reply, "reply_utter");
-                } else if (liveSessionActive && !userStoppedVoice && !modalPaused
-                        && brain.getSettings().optBoolean("live_voice", true)) {
-                    mainHandler.postDelayed(retryListenTask, 400);
-                }
+                speakText(reply, "reply_utter");
             });
+        }
+
+        @JavascriptInterface
+        public void testVoice() {
+            speakText("Namaste! Main SRASTI bol rahi hoon. Meri aawaz ab bilkul clear aa rahi hai.", "test_utter");
         }
 
         @JavascriptInterface
@@ -419,6 +512,23 @@ public class MainActivity extends Activity {
                     REQ_PHONE_PERMS
             ));
         }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        isForeground = true;
+        if (liveSessionActive && !userStoppedVoice && !modalPaused && !isListening
+                && brain.getSettings().optBoolean("live_voice", true)) {
+            mainHandler.postDelayed(retryListenTask, 450);
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        isForeground = false;
+        mainHandler.removeCallbacks(retryListenTask);
+        super.onPause();
     }
 
     @Override

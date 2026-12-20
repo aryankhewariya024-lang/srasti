@@ -265,6 +265,7 @@
       </div>
       <div class="row">
         <button type="submit" class="pill on" style="font-weight:700">Save Settings</button>
+        <button type="button" class="pill" onclick="SrastiNative.testVoice()">Test Voice</button>
         <button type="button" class="pill" onclick="SrastiNative.clearChat(); closeModals(); refreshBoot();">Clear Chat</button>
       </div>
       <hr style="border-color:var(--border);opacity:0.4" />
@@ -429,6 +430,18 @@
       if (st === "speaking") setOrb("speaking", "Bol rahi hoon... (Tap Orb to interrupt)");
       else if (orbMode === "speaking") setOrb("idle", "Ready.");
     };
+    window.__srastiFallbackSpeak = (txt) => {
+      try {
+        if ("speechSynthesis" in window && txt) {
+          window.speechSynthesis.cancel();
+          const u = new SpeechSynthesisUtterance(txt);
+          u.lang = (boot.settings && boot.settings.voice_lang) || "hi-IN";
+          u.onstart = () => setOrb("speaking", "Bol rahi hoon...");
+          u.onend = () => setOrb("idle", "Ready.");
+          window.speechSynthesis.speak(u);
+        }
+      } catch (e) {}
+    };
 
     // Modals
     function openSettings() {
@@ -446,7 +459,8 @@
       document.getElementById("setTts").checked = s.tts_enabled !== false;
       document.getElementById("setLive").checked = s.live_voice !== false;
       document.getElementById("accInfo").textContent =
-        "Screen Control (Accessibility): " + (ps.accessibility_enabled ? "ENABLED" : "OFF — tap button above & turn ON 'SRASTI Phone Control'")
+        "Voice Engine: " + (boot.tts_status || (boot.tts_ready ? "Ready" : "Initializing"))
+        + " | Screen Control: " + (ps.accessibility_enabled ? "ENABLED" : "OFF")
         + " | Contacts: " + (boot.contacts_granted ? "OK" : "Need permission")
         + " | Call: " + (boot.call_granted ? "OK" : "Need permission");
       document.getElementById("settingsModal").classList.add("open");

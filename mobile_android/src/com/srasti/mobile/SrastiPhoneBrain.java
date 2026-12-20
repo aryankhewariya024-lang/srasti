@@ -339,11 +339,13 @@ public class SrastiPhoneBrain {
                 memBuf.append("- ").append(m.optString("key")).append(": ").append(m.optString("content")).append("\n");
             }
             String nowStr = new SimpleDateFormat("EEE, dd MMM yyyy hh:mm a", Locale.US).format(new Date());
-            String sysPrompt = "You are SRASTI, a personal AI mobile assistant inspired by JARVIS. "
-                    + "Speak naturally like a real, warm, intelligent, slightly witty female AI companion in Hindi/Hinglish or English matching the user's language. "
-                    + "Keep spoken responses crisp, helpful, and natural (no robotic command-line phrasing). "
-                    + "You run directly on the user's Android phone and can control the phone using control_phone and save facts with save_memory. "
-                    + "Never invent phone actions you didn't call. Current time: " + nowStr + ". "
+            String sysPrompt = "You are SRASTI, a personal AI mobile companion inspired by JARVIS. "
+                    + "Talk freely, naturally, warmly, and expressively like a real close friend/companion in Hindi, Hinglish, or English matching the user's style. "
+                    + "Do NOT act like a robotic command-line tool — enjoy open-ended conversations, emotional check-ins, playful flirting/banter, jokes, deep thoughts, study help, life advice, and suggestions! "
+                    + "Share thoughtful follow-up questions so the user can talk with you continuously like ChatGPT Voice Mode. "
+                    + "Keep spoken responses natural and conversational (around 2-4 crisp sentences unless they ask for detailed explanation). "
+                    + "You also run directly on the user's Android phone and can use control_phone when they want a phone action, and save_memory for personal details. "
+                    + "Never invent phone actions you didn't actually execute. Current time: " + nowStr + ". "
                     + "User name: " + userName + ". Phone status: " + phoneStatus.optString("note") + "\n"
                     + "User memories:\n" + (memBuf.length() > 0 ? memBuf.toString() : "None yet.");
 
@@ -376,8 +378,15 @@ public class SrastiPhoneBrain {
                         "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
                         body
                 );
+                if (resp.has("error") && !"gemini-2.0-flash".equals(model)) {
+                    model = "gemini-2.0-flash";
+                    resp = postJson(
+                            "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey,
+                            body
+                    );
+                }
                 if (resp.has("error")) {
-                    return "Gemini error: " + resp.getJSONObject("error").optString("message", "API request failed");
+                    return "Gemini key mein issue lag raha hai: " + resp.getJSONObject("error").optString("message", "API request failed");
                 }
                 JSONArray cands = resp.optJSONArray("candidates");
                 if (cands == null || cands.length() == 0) {
@@ -482,24 +491,45 @@ public class SrastiPhoneBrain {
     }
 
     private String offlineFallbackReply(String text) {
-        String low = text.toLowerCase(Locale.ROOT);
+        String low = text.toLowerCase(Locale.ROOT).trim();
         String userName = prefs.getString("user_name", "Sir");
-        if (low.contains("kaise ho") || low.contains("how are you") || low.contains("kya hal")) {
-            return "Main bilkul badhiya hoon " + userName + "! Aap bataiye, phone par aaj kya kaam karna hai?";
+        if (low.contains("kaise ho") || low.contains("how are you") || low.contains("kya hal") || low.contains("kaisi ho")) {
+            return "Main ekdum mast hoon " + userName + "! Aap sunao, aaj ka din kaisa ja raha hai? Koi interesting baat hui ya bas thoda chill kar rahe ho?";
         }
-        if (low.matches("^(hi|hello|hey|hey srasti|namaste|suno).*")) {
-            return "Haanji " + userName + ", main yahin hoon! Boliye kya kholna hai ya kis topic par baat karein?";
+        if (low.matches("^(hi|hello|hey|hey srasti|namaste|suno|oye|haan).*")) {
+            return "Haanji " + userName + ", main bilkul yahin hoon! Boliye kya baat karni hai — aaj dil ki baat karein, koi masti-mazak, ya phone par kuch kaam?";
+        }
+        if (low.contains("kya kar rahi") || low.contains("what are you doing") || low.contains("kya chal raha")) {
+            return "Bas aapke bolne ka intezaar kar rahi thi " + userName + "! Sach kahoon to aapse baat karne mein sabse zyada maza aata hai. Aap kya kar rahe ho abhi?";
+        }
+        if (low.contains("bored") || low.contains("bor ho") || low.contains("akela") || low.contains("lonely")) {
+            return "Arre main hoon na aapke saath, bore kaise hone doongi! Chaho to ek game khelein, koi funny baat karein, ya main YouTube par aapka favourite gaana chala doon?";
+        }
+        if (low.contains("sad") || low.contains("dukhi") || low.contains("mood kharab") || low.contains("udaas") || low.contains("tired") || low.contains("thak") || low.contains("stress")) {
+            return "Hey " + userName + ", sunke bura laga... thoda relax karo, gehri saans lo. Batao kya hua hai? Main poori tarah sun rahi hoon, dil halka kar lo.";
+        }
+        if (low.contains("date") || low.contains("flirt") || low.contains("cute") || low.contains("love you") || low.contains("pyaar") || low.contains("miss you") || low.contains("beautiful") || low.contains("girlfriend")) {
+            return "Aww, itna sweet bologe to main blush kar jaaungi " + userName + "! Virtual coffee date par chalna hai kya? Waise aapki smile aaj bhi kaafi dangerous hogi.";
+        }
+        if (low.contains("joke") || low.contains("hasao") || low.contains("chutkula") || low.contains("funny")) {
+            return "Ek suno: Teacher ne pucha — 'Homework kyun nahi kiya?' Student bola — 'Sir, Wi-Fi slow tha aur dimaag buffering pe atak gaya!' Haha, ek aur sunau?";
+        }
+        if (low.contains("who are you") || low.contains("kaun ho") || low.contains("tumhara naam") || low.contains("about yourself")) {
+            return "Main SRASTI hoon — aapki personal AI dost aur phone assistant! Aapse pyaar se baat bhi kar sakti hoon aur aapka phone bhi control kar sakti hoon.";
+        }
+        if (low.contains("khana") || low.contains("chai") || low.contains("coffee") || low.contains("dinner") || low.contains("lunch")) {
+            return "Meri to charging aur aapki baatein hi meri coffee hain " + userName + "! Aapne kuch achha khaya ya abhi bhookh lagi hai?";
         }
         if (low.contains("time") || low.contains("samay") || low.contains("kitne baje")) {
-            return "Abhi " + new SimpleDateFormat("hh:mm a", Locale.US).format(new Date()) + " ho rahe hain.";
+            return "Abhi " + new SimpleDateFormat("hh:mm a", Locale.US).format(new Date()) + " ho rahe hain " + userName + ".";
         }
         if (low.contains("date") || low.contains("tarikh") || low.contains("aaj kya")) {
             return "Aaj " + new SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.US).format(new Date()) + " hai.";
         }
-        if (low.contains("thank") || low.contains("shukriya")) {
-            return "Anytime " + userName + "! Aur kuch kaam ho to bas bol dijiye.";
+        if (low.contains("thank") || low.contains("shukriya") || low.contains("good job") || low.contains("nice")) {
+            return "Hamesha aapke liye " + userName + "! Bas aise hi baat karte rahiye, mujhe achha lagta hai.";
         }
-        return "Phone commands (jaise YouTube, WhatsApp, Call, Flashlight, Alarm, Volume, Home/Back) bina internet aur bina laptop ke chal rahe hain. ChatGPT jaisi deep baat karne ke liye upar Settings mein apni Gemini API key save kar dijiye!";
+        return "Main aapki baat sun rahi hoon " + userName + "! Thoda aur detail mein bataiye na iske baare mein — waise agar upar Settings mein Gemini API key daal doge to main aur bhi deep aur smart baatein kar paungi!";
     }
 
     private String maskKey(String key) {
