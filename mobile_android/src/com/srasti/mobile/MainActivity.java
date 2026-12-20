@@ -2,6 +2,9 @@ package com.srasti.mobile;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -40,7 +43,10 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
     private volatile boolean isListening = false;
     private volatile boolean userStoppedVoice = false;
+    private volatile boolean liveSessionActive = false;
+    private volatile boolean modalPaused = false;
     private boolean pendingListenAfterPerm = false;
+    private final Runnable retryListenTask = this::startVoiceInput;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
@@ -66,6 +72,14 @@ public class MainActivity extends Activity {
         setContentView(webView);
 
         webView.loadUrl("file:///android_asset/index.html");
+        mainHandler.postDelayed(() -> {
+            if (!modalPaused && !userStoppedVoice
+                    && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    && brain.getSettings().optBoolean("live_voice", true)) {
+                liveSessionActive = true;
+                startVoiceInput();
+            }
+        }, 700);
     }
 
     private void initTts() {
@@ -81,10 +95,10 @@ public class MainActivity extends Activity {
                     @Override
                     public void onDone(String utteranceId) {
                         emitJs("window.__srastiOnTtsState && window.__srastiOnTtsState('idle')");
-                        if ("reply_utter".equals(utteranceId) && !userStoppedVoice) {
+                        if ("reply_utter".equals(utteranceId) && !userStoppedVoice && !modalPaused) {
                             boolean live = brain.getSettings().optBoolean("live_voice", true);
-                            if (live) {
-                                mainHandler.postDelayed(() -> startVoiceInput(), 300);
+                            if (live && liveSessionActive) {
+                                mainHandler.postDelayed(retryListenTask, 280);
                             }
                         }
                     }
@@ -125,12 +139,15 @@ public class MainActivity extends Activity {
 
     private void startVoiceInput() {
         mainHandler.post(() -> {
+            mainHandler.removeCallbacks(retryListenTask);
+            if (modalPaused) return;
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 pendingListenAfterPerm = true;
                 requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
                 return;
             }
             userStoppedVoice = false;
+            liveSessionActive = true;
             stopTts();
             if (!SpeechRecognizer.isRecognitionAvailable(this)) {
                 launchSpeechDialogFallback();
@@ -139,6 +156,7 @@ public class MainActivity extends Activity {
             try {
                 if (speechRecognizer != null) {
                     speechRecognizer.destroy();
+                    speechRecognizer = null;
                 }
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
                 speechRecognizer.setRecognitionListener(new RecognitionListener() {
@@ -158,6 +176,16 @@ public class MainActivity extends Activity {
                     }
                     @Override public void onError(int error) {
                         isListening = false;
+                        boolean keepLive = liveSessionActive && !userStoppedVoice && !modalPaused
+                                && brain.getSettings().optBoolean("live_voice", true);
+                        if (keepLive && (error == SpeechRecognizer.ERROR_NO_MATCH
+                                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                                || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                                || error == SpeechRecognizer.ERROR_CLIENT)) {
+                            emitJs("window.__srastiOnMicState && window.__srastiOnMicState('listening')");
+                            mainHandler.postDelayed(retryListenTask, error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? 300 : 600);
+                            return;
+                        }
                         emitJs("window.__srastiOnMicState && window.__srastiOnMicState('idle')");
                         if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
                             emitJs("window.__srastiOnMicHint && window.__srastiOnMicHint('Koi aawaz nahi aayi — dubara tap karke boliye.')");
@@ -172,6 +200,9 @@ public class MainActivity extends Activity {
                         if (matches != null && !matches.isEmpty()) {
                             String spoken = matches.get(0);
                             emitJs("window.__srastiOnVoiceText && window.__srastiOnVoiceText(" + JSONObject.quote(spoken) + ")");
+                        } else if (liveSessionActive && !userStoppedVoice && !modalPaused
+                                && brain.getSettings().optBoolean("live_voice", true)) {
+                            mainHandler.postDelayed(retryListenTask, 300);
                         }
                     }
                     @Override public void onPartialResults(Bundle partialResults) {
@@ -189,6 +220,8 @@ public class MainActivity extends Activity {
                 intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
                 intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                 intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L);
+                intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L);
                 speechRecognizer.startListening(intent);
             } catch (Exception e) {
                 launchSpeechDialogFallback();
@@ -211,7 +244,9 @@ public class MainActivity extends Activity {
 
     private void stopVoiceInput() {
         mainHandler.post(() -> {
+            mainHandler.removeCallbacks(retryListenTask);
             userStoppedVoice = true;
+            liveSessionActive = false;
             isListening = false;
             if (speechRecognizer != null) {
                 try { speechRecognizer.stopListening(); } catch (Exception ignored) {}
@@ -280,8 +315,45 @@ public class MainActivity extends Activity {
                 emitJs("window.__srastiOnThinking && window.__srastiOnThinking(false)");
                 String reply = result.optString("reply", "Done.");
                 emitJs("window.__srastiOnReply && window.__srastiOnReply(" + JSONObject.quote(reply) + ")");
-                speakText(reply, "reply_utter");
+                boolean ttsOn = ttsReady && brain.getSettings().optBoolean("tts_enabled", true);
+                if (ttsOn) {
+                    speakText(reply, "reply_utter");
+                } else if (liveSessionActive && !userStoppedVoice && !modalPaused
+                        && brain.getSettings().optBoolean("live_voice", true)) {
+                    mainHandler.postDelayed(retryListenTask, 400);
+                }
             });
+        }
+
+        @JavascriptInterface
+        public void setModalPaused(boolean paused) {
+            modalPaused = paused;
+            mainHandler.post(() -> {
+                mainHandler.removeCallbacks(retryListenTask);
+                if (paused) {
+                    if (speechRecognizer != null) {
+                        try { speechRecognizer.cancel(); } catch (Exception ignored) {}
+                    }
+                    isListening = false;
+                    emitJs("window.__srastiOnMicState && window.__srastiOnMicState('idle')");
+                } else if (liveSessionActive && !userStoppedVoice && brain.getSettings().optBoolean("live_voice", true)) {
+                    mainHandler.postDelayed(retryListenTask, 350);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getClipboardText() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null && cm.hasPrimaryClip()) {
+                    ClipData clip = cm.getPrimaryClip();
+                    if (clip != null && clip.getItemCount() > 0 && clip.getItemAt(0).getText() != null) {
+                        return clip.getItemAt(0).getText().toString();
+                    }
+                }
+            } catch (Exception ignored) {}
+            return "";
         }
 
         @JavascriptInterface
@@ -296,7 +368,9 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void interruptVoice() {
+            mainHandler.removeCallbacks(retryListenTask);
             userStoppedVoice = true;
+            liveSessionActive = false;
             stopTts();
             stopVoiceInput();
         }

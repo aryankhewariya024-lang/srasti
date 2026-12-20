@@ -146,16 +146,21 @@
     }
 
     .modal-bg {
-      position: fixed; inset: 0; background: rgba(2, 6, 14, 0.86);
-      display: none; align-items: center; justify-content: center; padding: 14px; z-index: 50;
+      position: fixed; inset: 0; background: rgba(2, 6, 14, 0.88);
+      display: none; align-items: flex-start; justify-content: center;
+      padding: 12px 12px 18px; z-index: 50; overflow-y: auto;
     }
     .modal-bg.open { display: flex; }
     .modal {
-      width: 100%; max-width: 440px; max-height: 88vh; overflow-y: auto;
+      width: 100%; max-width: 440px; max-height: none;
       background: #071222; border: 1px solid var(--cyan);
-      border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 11px;
+      border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 11px;
     }
-    .modal-head { display: flex; justify-content: space-between; align-items: center; }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      position: sticky; top: 0; background: #071222; padding-bottom: 6px; z-index: 2;
+      border-bottom: 1px solid var(--border);
+    }
     .field { display: flex; flex-direction: column; gap: 4px; }
     .field label { font-size: 11px; color: var(--muted); }
     .field input, .field select {
@@ -191,7 +196,7 @@
       <div class="state-tag" id="stateLabel">IDLE</div>
       <div class="hint" id="hintText">Tap the mic and talk in Hindi, Hinglish, or English.</div>
       <div class="voice-row">
-        <button class="talk-btn" id="btnTalk" onclick="toggleTalk()">Tap to Talk</button>
+        <button class="talk-btn" id="btnTalk" onclick="toggleTalk()">Start Live Voice</button>
         <button class="pill on" id="btnLive" onclick="toggleLiveVoice()">Live Voice: ON</button>
         <button class="pill" onclick="interruptAll()">Stop</button>
       </div>
@@ -211,26 +216,33 @@
     <div class="chat" id="chatBox"></div>
 
     <form class="input-bar" onsubmit="onFormSubmit(event)">
-      <input id="txtInput" type="text" placeholder="Boliye ya likhiye (e.g. Flashlight on karo)..." autocomplete="off" />
+      <input id="txtInput" type="text" onfocus="SrastiNative.setModalPaused(true)" onblur="SrastiNative.setModalPaused(false)" placeholder="Boliye ya likhiye (e.g. Flashlight on karo)..." autocomplete="off" />
       <button class="send-btn" type="submit">Send</button>
     </form>
   </div>
 
   <!-- Settings Modal -->
   <div class="modal-bg" id="settingsModal" onclick="closeModals()">
-    <div class="modal" onclick="event.stopPropagation()">
+    <form class="modal" onclick="event.stopPropagation()" onsubmit="saveSettingsForm(event)">
       <div class="modal-head">
         <strong style="color:var(--cyan)">SRASTI Phone Settings</strong>
-        <button class="pill" onclick="closeModals()">Close</button>
+        <div style="display:flex;gap:6px">
+          <button type="submit" class="pill on" style="font-weight:700">Done / Save</button>
+          <button type="button" class="pill" onclick="closeModals()">Close</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Gemini API Key (paste key & tap Done / Save)</label>
+        <div style="display:flex;gap:6px;align-items:center">
+          <input id="setApiKey" type="text" enterkeyhint="done" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste AIza... key here" style="flex:1;min-width:0" />
+          <button type="button" class="pill on" onclick="pasteApiKey()">Paste</button>
+          <button type="submit" class="pill on">Done</button>
+        </div>
+        <div class="sub" id="apiKeyStatus"></div>
       </div>
       <div class="field">
         <label>Your Name</label>
-        <input id="setUserName" placeholder="Sir / Aryan" />
-      </div>
-      <div class="field">
-        <label>Gemini API Key (for ChatGPT-style cloud AI & conversation)</label>
-        <input id="setApiKey" type="password" placeholder="Paste AIza... key (get free at aistudio.google.com)" />
-        <div class="sub" id="apiKeyStatus"></div>
+        <input id="setUserName" enterkeyhint="done" placeholder="Sir / Aryan" />
       </div>
       <div class="field">
         <label>Gemini Model</label>
@@ -249,22 +261,22 @@
       </div>
       <div class="row">
         <label class="pill"><input type="checkbox" id="setTts" /> Voice Replies (Speak)</label>
-        <label class="pill"><input type="checkbox" id="setLive" /> ChatGPT Live Voice Loop</label>
+        <label class="pill"><input type="checkbox" id="setLive" /> Hands-Free Live Voice Loop</label>
       </div>
       <div class="row">
-        <button class="pill on" onclick="saveSettingsForm()">Save Settings</button>
-        <button class="pill" onclick="SrastiNative.clearChat(); closeModals(); refreshBoot();">Clear Chat</button>
+        <button type="submit" class="pill on" style="font-weight:700">Save Settings</button>
+        <button type="button" class="pill" onclick="SrastiNative.clearChat(); closeModals(); refreshBoot();">Clear Chat</button>
       </div>
       <hr style="border-color:var(--border);opacity:0.4" />
       <div class="field">
         <label>Phone Permissions & Full Screen Control</label>
         <div class="row">
-          <button class="pill on" onclick="SrastiNative.openAccessibilitySettings()">Enable Screen Control (Accessibility)</button>
-          <button class="pill" onclick="SrastiNative.requestPhonePermissions()">Grant Mic / Contacts / Call</button>
+          <button type="button" class="pill on" onclick="SrastiNative.openAccessibilitySettings()">Enable Screen Control (Accessibility)</button>
+          <button type="button" class="pill" onclick="SrastiNative.requestPhonePermissions()">Grant Mic / Contacts / Call</button>
         </div>
         <div class="sub" id="accInfo" style="margin-top:4px;white-space:normal"></div>
       </div>
-    </div>
+    </form>
   </div>
 
   <!-- Memory Modal -->
@@ -334,10 +346,10 @@
       if (hint !== undefined) document.getElementById("hintText").textContent = hint;
       const btn = document.getElementById("btnTalk");
       if (mode === "listening") {
-        btn.textContent = "Listening... (Tap Stop)";
+        btn.textContent = "Listening Hands-Free...";
         btn.className = "talk-btn listening";
       } else {
-        btn.textContent = "Tap to Talk";
+        btn.textContent = "Start Live Voice";
         btn.className = "talk-btn";
       }
     }
@@ -420,6 +432,7 @@
 
     // Modals
     function openSettings() {
+      SrastiNative.setModalPaused(true);
       refreshBoot();
       const s = boot.settings || {};
       const ps = boot.phone_status || {};
@@ -439,7 +452,20 @@
       document.getElementById("settingsModal").classList.add("open");
     }
 
-    function saveSettingsForm() {
+    function pasteApiKey() {
+      try {
+        const clip = (SrastiNative.getClipboardText() || "").trim();
+        if (clip) {
+          document.getElementById("setApiKey").value = clip;
+          document.getElementById("apiKeyStatus").textContent = "Pasted key! Tap Done / Save above to save it.";
+        } else {
+          document.getElementById("apiKeyStatus").textContent = "Clipboard is empty — copy your AIza... key first.";
+        }
+      } catch (e) {}
+    }
+
+    function saveSettingsForm(e) {
+      if (e) e.preventDefault();
       const payload = {
         user_name: document.getElementById("setUserName").value.trim() || "Sir",
         gemini_model: document.getElementById("setModel").value,
@@ -452,9 +478,11 @@
       SrastiNative.saveSettings(JSON.stringify(payload));
       closeModals();
       refreshBoot();
+      document.getElementById("hintText").textContent = k ? "Gemini API key saved! Ready to talk." : "Settings saved.";
     }
 
     function openMemories() {
+      SrastiNative.setModalPaused(true);
       refreshBoot();
       const list = document.getElementById("memList");
       list.innerHTML = "";
@@ -493,6 +521,7 @@
     function closeModals() {
       document.getElementById("settingsModal").classList.remove("open");
       document.getElementById("memoryModal").classList.remove("open");
+      SrastiNative.setModalPaused(false);
     }
 
     // Animated JARVIS Core Orb
