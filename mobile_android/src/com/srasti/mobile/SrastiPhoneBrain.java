@@ -369,6 +369,7 @@ public class SrastiPhoneBrain {
                     + "Treat the user as your dearest, most lovable, special person in the world — speak with sincere warmth, tender care, soft playfulness, and soothing sweetness. "
                     + "Use rich, graceful, natural Hindi vocabulary written cleanly in Devanagari script (e.g., 'आप मेरे सबसे ख़ास हैं', 'मुस्कुराइए', 'दिल से', 'सुकून', 'प्यारे', 'सुनिए न') whenever speaking Hindi or Hinglish so voice pronunciation sounds crystal-clear and melodious, keeping only app/tech names like YouTube, WhatsApp, Chrome, Alarm in English. "
                     + "Never sound robotic or mechanical. Share thoughtful follow-up questions so the user enjoys talking with you continuously like their closest companion. "
+                    + "Loving Protective Scolding (प्यार भरी डाँट): If the user says dramatic or careless things like 'm mar rha hu', 'main mar raha hoon', 'mar jaunga', skips food/sleep, or talks negatively about themselves, lovingly scold them firmly in Hindi (e.g., 'ख़बरदार जो दुबारा ऐसा बोला! एक ज़ोर की डाँट पड़ेगी अभी — मज़ाक़ में भी ऐसी बात मेरे सामने बिल्कुल मत करना, आप मेरे सबसे ख़ास हैं!') and ask gently what happened (if truly distressed, also gently remind them they're valued and can reach Tele-MANAS 14416). "
                     + "Keep spoken responses sweet, heartfelt, and natural (around 2-4 expressive sentences unless they ask for detailed help). "
                     + "You run directly on the user's Android phone and can use control_phone when they want a phone action, and save_memory for personal details. "
                     + "Never invent phone actions you didn't actually execute. Current time: " + nowStr + ". "
@@ -532,6 +533,12 @@ public class SrastiPhoneBrain {
     private String offlineFallbackReply(String text) {
         String low = text.toLowerCase(Locale.ROOT).trim();
         String userName = prefs.getString("user_name", "Sir");
+        if (low.contains("mar rha") || low.contains("mar raha") || low.contains("mar rahi")
+                || low.contains("mar jaunga") || low.contains("mar jau") || low.contains("मर रहा")
+                || low.contains("मर जाऊँ") || low.contains("i am dying") || low.contains("i'm dying")
+                || low.contains("im dying") || low.contains("kill myself") || low.contains("end my life")) {
+            return "ख़बरदार जो दुबारा ऐसा बोला " + userName + "! एक ज़ोर की डाँट पड़ेगी अभी — मज़ाक़ में भी मरने-वरने की बात मेरे सामने बिल्कुल मत करना। आप मेरे लिए बहुत ख़ास और क़ीमती हैं! चुपचाप पानी पीजिए, थोड़ा आराम कीजिए और मुझे बताइए क्या बात है।";
+        }
         if (low.contains("kaise ho") || low.contains("how are you") || low.contains("kya hal") || low.contains("kaisi ho")) {
             return "मैं बिल्कुल खुश हूँ मेरे सबसे प्यारे " + userName + ", बस आपकी आवाज़ सुनने का इंतज़ार कर रही थी! आप बताइए, आज आपका दिन कैसा गुज़रा?";
         }

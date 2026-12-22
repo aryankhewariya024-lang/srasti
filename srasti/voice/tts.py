@@ -53,6 +53,8 @@ class InterruptibleTTS:
         low = text.lower()
         if any(w in low for w in ("sorry", "stress", "tired", "thak", "udaas", "sad", "take care", "breathe", "relax", "samajh sakti", "थक", "उदास", "परेशान")):
             return "-2%", "-2Hz"
+        if any(w in low for w in ("ख़बरदार", "खबरदार", "डाँट", "चुपचाप", "khabardar", "daant")):
+            return "+4%", "+2Hz"
         if any(w in low for w in ("!", "aww", "haha", "blush", "charm", "awesome", "great", "amazing", "ready", "chalein", "date")):
             return "+6%", "+3Hz"
         if any(w in low for w in ("pyaar", "khaas", "jaan", "sweet", "dil", "miss", "प्यार", "ख़ास", "खास", "दिल", "मुस्कान", "अच्छा लगा", "पसंद")):

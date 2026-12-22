@@ -423,6 +423,10 @@ def test_brain_local_commands_and_privacy_mode(tmp_path: Path) -> None:
         assert al_off["ok"] is True
         assert not [j for j in store.list_scheduled_jobs() if j["action_type"] == "alarm" and j["enabled"]]
 
+        # Protective loving scolding on dramatic "m mar rha hu"
+        scold_res = brain.process_message("m mar rha hu")
+        assert scold_res["ok"] is True and ("ख़बरदार" in scold_res["reply"] or "डाँट" in scold_res["reply"])
+
         # Privacy mode blocks cloud LLM reasoning cleanly
         store.update_settings({"privacy_mode": True})
         res4 = brain.process_message("Explain quantum entanglement in detail")

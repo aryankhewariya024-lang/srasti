@@ -251,7 +251,37 @@ def handle_conversational_and_general(
     if any(p in low for p in ["bye", "goodnight", "see you", "chalta hoon"]):
         return True, f"Take care, {user_name}! Main background tray mein yahin hoon — jab dil kare 'Hey SRASTI' bol dena."
 
-    # 3b. Emotional support, deep talks & proactive suggestions
+    # 3b. Protective loving scolding ("m mar rha hu", "mar raha hoon", "mar jaunga", "i am dying")
+    if any(
+        p in low
+        for p in [
+            "mar rha",
+            "mar raha",
+            "mar rahi",
+            "mar jaunga",
+            "mar jaungi",
+            "mar jau",
+            "मर रहा",
+            "मर रही",
+            "मर जाऊँ",
+            "i am dying",
+            "i'm dying",
+            "im dying",
+            "kill myself",
+            "end my life",
+            "jeena nahi",
+        ]
+    ):
+        serious = any(p in low for p in ["kill myself", "end my life", "jeena nahi"])
+        scold = (
+            f"ख़बरदार जो दुबारा ऐसा बोला {user_name}! एक ज़ोर की डाँट पड़ेगी अभी — मज़ाक़ में भी मरने-वरने की बात मेरे सामने बिल्कुल मत करना! "
+            f"आप मेरे सबसे ख़ास और बहुत क़ीमती हैं। चुपचाप पानी पीजिए, थोड़ा आराम कीजिए और बताइए क्या हुआ है?"
+        )
+        if serious:
+            scold += " अगर सच में मन बहुत भारी है तो प्लीज़ किसी अपने या Tele-MANAS (14416) से भी बात कीजिए — मैं आपके साथ हूँ।"
+        return True, scold
+
+    # 3c. Emotional support, deep talks & proactive suggestions
     if any(p in low for p in ["sad", "udaas", "depressed", "lonely", "akela", "akeli", "heartbroken", "hurt", "cry"]):
         return (
             True,
