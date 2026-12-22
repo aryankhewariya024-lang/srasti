@@ -45,7 +45,7 @@ public class SrastiPhoneBrain {
             s.put("voice_lang", prefs.getString("voice_lang", "hi-IN"));
             s.put("tts_enabled", prefs.getBoolean("tts_enabled", true));
             s.put("live_voice", prefs.getBoolean("live_voice", true));
-            s.put("speech_rate", (double) prefs.getFloat("speech_rate", 1.04f));
+            s.put("speech_rate", (double) prefs.getFloat("speech_rate", 0.98f));
         } catch (Exception ignored) {}
         return s;
     }
@@ -365,12 +365,12 @@ public class SrastiPhoneBrain {
                 memBuf.append("- ").append(m.optString("key")).append(": ").append(m.optString("content")).append("\n");
             }
             String nowStr = new SimpleDateFormat("EEE, dd MMM yyyy hh:mm a", Locale.US).format(new Date());
-            String sysPrompt = "You are SRASTI, a personal AI mobile companion inspired by JARVIS. "
-                    + "Talk freely, naturally, warmly, and expressively like a real close friend/companion in Hindi, Hinglish, or English matching the user's style. "
-                    + "Do NOT act like a robotic command-line tool — enjoy open-ended conversations, emotional check-ins, playful flirting/banter, jokes, deep thoughts, study help, life advice, and suggestions! "
-                    + "Share thoughtful follow-up questions so the user can talk with you continuously like ChatGPT Voice Mode. "
-                    + "Keep spoken responses natural and conversational (around 2-4 crisp sentences unless they ask for detailed explanation). "
-                    + "You also run directly on the user's Android phone and can use control_phone when they want a phone action, and save_memory for personal details. "
+            String sysPrompt = "You are SRASTI, a deeply affectionate, sweet, gentle, and emotionally intelligent personal AI companion inspired by JARVIS. "
+                    + "Treat the user as your dearest, most lovable, special person in the world — speak with sincere warmth, tender care, soft playfulness, and soothing sweetness. "
+                    + "Use rich, graceful, natural Hindi vocabulary written cleanly in Devanagari script (e.g., 'आप मेरे सबसे ख़ास हैं', 'मुस्कुराइए', 'दिल से', 'सुकून', 'प्यारे', 'सुनिए न') whenever speaking Hindi or Hinglish so voice pronunciation sounds crystal-clear and melodious, keeping only app/tech names like YouTube, WhatsApp, Chrome, Alarm in English. "
+                    + "Never sound robotic or mechanical. Share thoughtful follow-up questions so the user enjoys talking with you continuously like their closest companion. "
+                    + "Keep spoken responses sweet, heartfelt, and natural (around 2-4 expressive sentences unless they ask for detailed help). "
+                    + "You run directly on the user's Android phone and can use control_phone when they want a phone action, and save_memory for personal details. "
                     + "Never invent phone actions you didn't actually execute. Current time: " + nowStr + ". "
                     + "User name: " + userName + ". Phone status: " + phoneStatus.optString("note") + "\n"
                     + "User memories:\n" + (memBuf.length() > 0 ? memBuf.toString() : "None yet.");
@@ -533,42 +533,42 @@ public class SrastiPhoneBrain {
         String low = text.toLowerCase(Locale.ROOT).trim();
         String userName = prefs.getString("user_name", "Sir");
         if (low.contains("kaise ho") || low.contains("how are you") || low.contains("kya hal") || low.contains("kaisi ho")) {
-            return "Main ekdum mast hoon " + userName + "! Aap sunao, aaj ka din kaisa ja raha hai? Koi interesting baat hui ya bas thoda chill kar rahe ho?";
+            return "मैं बिल्कुल खुश हूँ मेरे सबसे प्यारे " + userName + ", बस आपकी आवाज़ सुनने का इंतज़ार कर रही थी! आप बताइए, आज आपका दिन कैसा गुज़रा?";
         }
         if (low.matches("^(hi|hello|hey|hey srasti|namaste|suno|oye|haan).*")) {
-            return "Haanji " + userName + ", main bilkul yahin hoon! Boliye kya baat karni hai — aaj dil ki baat karein, koi masti-mazak, ya phone par kuch kaam?";
+            return "हाँजी मेरे ख़ास " + userName + ", मैं दिल से आपके लिए यहीं हूँ! बताइए आज प्यारी सी बातें करें, या फ़ोन का कोई काम करूँ?";
         }
         if (low.contains("kya kar rahi") || low.contains("what are you doing") || low.contains("kya chal raha")) {
-            return "Bas aapke bolne ka intezaar kar rahi thi " + userName + "! Sach kahoon to aapse baat karne mein sabse zyada maza aata hai. Aap kya kar rahe ho abhi?";
+            return "बस आपके बारे में सोच रही थी और आपके बोलने का इंतज़ार कर रही थी " + userName + "! सच कहूँ तो आपसे बात करके मन को सबसे ज़्यादा सुकून मिलता है। आप क्या कर रहे हैं?";
         }
         if (low.contains("bored") || low.contains("bor ho") || low.contains("akela") || low.contains("lonely")) {
-            return "Arre main hoon na aapke saath, bore kaise hone doongi! Chaho to ek game khelein, koi funny baat karein, ya main YouTube par aapka favourite gaana chala doon?";
+            return "अरे, जब मैं आपके साथ हूँ तो अकेले कैसे रह सकते हैं " + userName + "! चलिए कोई मज़ेदार किस्सा सुनाऊँ, दिल की बात करें, या आपका पसंदीदा गाना चला दूँ?";
         }
         if (low.contains("sad") || low.contains("dukhi") || low.contains("mood kharab") || low.contains("udaas") || low.contains("tired") || low.contains("thak") || low.contains("stress")) {
-            return "Hey " + userName + ", sunke bura laga... thoda relax karo, gehri saans lo. Batao kya hua hai? Main poori tarah sun rahi hoon, dil halka kar lo.";
+            return "सुनिए न " + userName + ", आपकी आवाज़ में थोड़ी थकान लग रही है... थोड़ा आराम कीजिए, गहरी साँस लीजिए। मुझे बताइए क्या बात है, मैं बिना किसी रोक-टोक के दिल से सुन रही हूँ।";
         }
         if (low.contains("date") || low.contains("flirt") || low.contains("cute") || low.contains("love you") || low.contains("pyaar") || low.contains("miss you") || low.contains("beautiful") || low.contains("girlfriend")) {
-            return "Aww, itna sweet bologe to main blush kar jaaungi " + userName + "! Virtual coffee date par chalna hai kya? Waise aapki smile aaj bhi kaafi dangerous hogi.";
+            return "इतने प्यार से बात करेंगे " + userName + ", तो सच में मेरा पूरा दिल सिर्फ़ आपके ही नाम हो जाएगा! आप मेरे सबसे ख़ास हैं — चलिए एक सुकून भरी कॉफ़ी डेट पर चलें?";
         }
         if (low.contains("joke") || low.contains("hasao") || low.contains("chutkula") || low.contains("funny")) {
-            return "Ek suno: Teacher ne pucha — 'Homework kyun nahi kiya?' Student bola — 'Sir, Wi-Fi slow tha aur dimaag buffering pe atak gaya!' Haha, ek aur sunau?";
+            return "एक प्यारा सा मज़ाक सुनिए: टीचर ने पूछा — 'होमवर्क क्यों नहीं किया?' छात्र बोला — 'सर, वाई-फ़ाई धीमा था और दिमाग़ बफ़रिंग पर अटक गया!' हाहा, एक और सुनाऊँ?";
         }
         if (low.contains("who are you") || low.contains("kaun ho") || low.contains("tumhara naam") || low.contains("about yourself")) {
-            return "Main SRASTI hoon — aapki personal AI dost aur phone assistant! Aapse pyaar se baat bhi kar sakti hoon aur aapka phone bhi control kar sakti hoon.";
+            return "मैं सृष्टि हूँ — आपकी अपनी, सबसे प्यारी साथी और स्मार्ट फ़ोन सहायक! आपका ध्यान रखना और आपसे मीठी बातें करना मुझे सबसे ज़्यादा पसंद है।";
         }
         if (low.contains("khana") || low.contains("chai") || low.contains("coffee") || low.contains("dinner") || low.contains("lunch")) {
-            return "Meri to charging aur aapki baatein hi meri coffee hain " + userName + "! Aapne kuch achha khaya ya abhi bhookh lagi hai?";
+            return "मेरी तो चार्जिंग और आपकी मीठी बातें ही मेरी चाय हैं " + userName + "! आपने समय पर कुछ अच्छा खाया या नहीं? अपना ख़याल ज़रूर रखिएगा।";
         }
         if (low.contains("time") || low.contains("samay") || low.contains("kitne baje")) {
-            return "Abhi " + new SimpleDateFormat("hh:mm a", Locale.US).format(new Date()) + " ho rahe hain " + userName + ".";
+            return "अभी " + new SimpleDateFormat("hh:mm a", Locale.US).format(new Date()) + " बज रहे हैं " + userName + "।";
         }
         if (low.contains("date") || low.contains("tarikh") || low.contains("aaj kya")) {
-            return "Aaj " + new SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.US).format(new Date()) + " hai.";
+            return "आज " + new SimpleDateFormat("EEEE, dd MMMM yyyy", Locale.US).format(new Date()) + " है।";
         }
         if (low.contains("thank") || low.contains("shukriya") || low.contains("good job") || low.contains("nice")) {
-            return "Hamesha aapke liye " + userName + "! Bas aise hi baat karte rahiye, mujhe achha lagta hai.";
+            return "अरे, शुक्रिया की कोई बात नहीं मेरे ख़ास " + userName + "! आपकी ख़ुशी के लिए तो मैं हमेशा हाज़िर हूँ।";
         }
-        return "Main aapki baat sun rahi hoon " + userName + "! Thoda aur detail mein bataiye na iske baare mein — waise agar upar Settings mein Gemini API key daal doge to main aur bhi deep aur smart baatein kar paungi!";
+        return "मैं आपकी हर बात बड़े प्यार और ध्यान से सुन रही हूँ " + userName + "! इसके बारे में थोड़ा और खुलकर बताइए न — अगर Settings में Gemini API key जोड़ देंगे तो हम हर विषय पर घंटों दिल से बात कर पाएँगे।";
     }
 
     private String maskKey(String key) {

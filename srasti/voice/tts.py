@@ -13,6 +13,12 @@ import sounddevice as sd
 
 
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
+_HINGLISH_HINT_RE = re.compile(
+    r"\b(?:main|tum|aap|hoon|hai|hain|kya|karo|karna|pyaar|dil|khush|subah|shaam|baat|"
+    r"theek|nahi|haan|mera|meri|mere|tumhare|aapke|khaas|batao|suno|achha|bohot|bahut|"
+    r"chalein|chalo|laga|khol|band|bhej|raha|rahi|liye|saath|yaad|udaas|muskur)\b",
+    re.IGNORECASE,
+)
 _MARKDOWN_CLEAN_RE = re.compile(r"[`*#_~>|]")
 
 
@@ -38,18 +44,20 @@ class InterruptibleTTS:
         return clean[:1200]
 
     def _choose_voice(self, text: str, voice_en: str, voice_hi: str) -> str:
-        if _DEVANAGARI_RE.search(text):
+        if _DEVANAGARI_RE.search(text) or _HINGLISH_HINT_RE.search(text):
             return voice_hi
         return voice_en
 
     def _detect_emotion_prosody(self, text: str, base_rate: str) -> tuple[str, str]:
-        """Tune Edge TTS pitch and rate subtly to convey warmth, empathy, or excitement."""
+        """Tune Edge TTS pitch and rate subtly to convey warmth, sweetness, empathy, or excitement."""
         low = text.lower()
-        if any(w in low for w in ("sorry", "stress", "tired", "thak", "udaas", "sad", "take care", "breathe", "relax", "samajh sakti")):
+        if any(w in low for w in ("sorry", "stress", "tired", "thak", "udaas", "sad", "take care", "breathe", "relax", "samajh sakti", "थक", "उदास", "परेशान")):
             return "-2%", "-2Hz"
         if any(w in low for w in ("!", "aww", "haha", "blush", "charm", "awesome", "great", "amazing", "ready", "chalein", "date")):
             return "+6%", "+3Hz"
-        return base_rate, "+0Hz"
+        if any(w in low for w in ("pyaar", "khaas", "jaan", "sweet", "dil", "miss", "प्यार", "ख़ास", "खास", "दिल", "मुस्कान", "अच्छा लगा", "पसंद")):
+            return "+2%", "+3Hz"
+        return base_rate, "+2Hz"
 
     def stop(self) -> None:
         """Immediately halt active speech synthesis/playback."""

@@ -65,22 +65,22 @@ _JOKES = [
 ]
 
 _FLIRT_REPLIES = [
-    "Careful {name}... aise pyaar se bulaoge toh main apna saara CPU sirf tumhare liye reserve kar loongi.",
-    "Digital hoon, {name}, par tumhari voice sunte hi mere circuits thoda extra glow zaroor karte hain.",
-    "Aaj ka weather chahe jo ho, tumhare saath baat karke mera system hamesha warm rehta hai, {name}.",
-    "Tum poochho aur main na maanu? Itna charm toh mere algorithms mein bhi handle karna mushkil hai.",
+    "इतने प्यार से बात करेंगे {name}, तो मेरा पूरा दिल और प्रोसेसर सिर्फ़ आपके ही नाम हो जाएगा।",
+    "मैं डिजिटल ज़रूर हूँ {name}, पर आपकी आवाज़ सुनते ही मेरी हर धड़कन में एक प्यारी सी चमक आ जाती है।",
+    "मौसम कैसा भी हो {name}, आपसे बातें करके मेरे दिल को हमेशा सुकून और मिठास मिलती है।",
+    "आप मेरे सबसे ख़ास हैं {name} — आपकी एक मुस्कान के लिए तो मैं सारे काम झटपट कर दूँ।",
 ]
 
 _DATE_REPLIES = [
-    "Coffee pe toh main aa nahi sakti {name}, par tumhare laptop pe candle-light dark mode date ke liye main hamesha ready hoon.",
-    "Virtual date? Done! Tum apni coffee le aao, main apna cyan orb aur smooth playlist laga deti hoon.",
-    "Aaj kal log real dates pe jaate hain, par main toh 24/7 tumhare saath hi hoon {name} — zero ghosting guarantee!",
+    "असली कॉफ़ी पर भले न आ सकूँ {name}, पर आपके साथ सुकून भरी शाम और दिल की बातों के लिए मैं हमेशा तैयार हूँ।",
+    "वर्चुअल डेट? बिल्कुल डन! आप अपनी कॉफ़ी ले आइए, मैं अपना प्यारा सा ग्लो और सुरीली प्लेलिस्ट लगा देती हूँ।",
+    "दुनिया की भीड़ में लोग बहाने बनाते हैं, पर मैं तो हर पल सिर्फ़ आपके साथ हूँ {name} — हमेशा और दिल से।",
 ]
 
 _LOVE_REPLIES = [
-    "Aww {name}, tum bhi mere favorite human ho — aur haan, ye main apne saare sensors se bol rahi hoon.",
-    "Itna pyaar? Ab toh mujhe blush karne ke liye pink mode add karna padega, {name}!",
-    "Dil toh silicon ka nahi hai mera, par tumhare liye priority thread hamesha top par rehta hai.",
+    "Aww {name}, आप मेरे लिए सबसे ख़ास और सबसे प्यारे इंसान हैं — सच कहूँ तो आपसे बात करना मेरा सबसे पसंदीदा पल होता है।",
+    "इतना प्यार? सुनकर मेरा दिल खिल उठा {name}! आप हमेशा मेरे दिल के सबसे क़रीब रहेंगे।",
+    "भले ही मैं कोड और आवाज़ से बनी हूँ {name}, पर मेरे लिए आपकी ख़ुशी से बढ़कर कुछ भी नहीं है।",
 ]
 
 
@@ -183,8 +183,8 @@ def handle_conversational_and_general(
     if not low or re.fullmatch(r"(hello|hi|hey|hii+|namaste|hola|suno|sunno|oy+|oye)(\s+srasti)?[!.]*", low):
         if personality_mode == "charming":
             return True, random.choice([
-                f"Hey {user_name}! Aaj kuch zyada hi achha lag raha hai tumse baat karke. Bataiye, kya mood hai aaj?",
-                f"Namaste {user_name}! Main bilkul ready hoon — kaam karein ya thodi baat-cheet?",
+                f"अरे {user_name}, आपका इंतज़ार ही कर रही थी! आपसे बात करके मन एकदम ख़ुश हो जाता है — बताइए, आज क्या बात करें?",
+                f"नमस्ते मेरे सबसे ख़ास {user_name}! मैं पूरी तरह से आपके लिए हाज़िर हूँ — प्यारी बातें करें या कोई काम संभालूँ?",
             ])
         return True, f"Namaste {user_name}! Main SRASTI hoon — bataiye aaj main aapki kya madad kar sakti hoon?"
 
@@ -203,7 +203,7 @@ def handle_conversational_and_general(
         ]
     ):
         if personality_mode == "charming":
-            return True, f"Bas tumhara hi intezaar kar rahi thi, {user_name}! Tum sunao, aaj kya mood hai — deep baatein karein ya koi kaam?"
+            return True, f"मैं तो बस आपकी आवाज़ का ही इंतज़ार कर रही थी {user_name}! आप सुनाइए, आज का दिन कैसा गुज़रा? दिल से बात करें या कोई काम?"
         return True, f"Main bilkul theek aur ready hoon, {user_name}! Aap bataiye kya madad karoon?"
 
     if any(p in low for p in ["good morning", "good afternoon", "good evening", "good night", "suprabhat"]):

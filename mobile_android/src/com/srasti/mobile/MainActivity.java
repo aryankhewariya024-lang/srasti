@@ -200,13 +200,15 @@ public class MainActivity extends Activity {
             }
 
             boolean hasDevanagari = clean.matches(".*[\\u0900-\\u097F].*");
+            boolean hasHinglish = clean.toLowerCase(Locale.ROOT).matches(
+                    ".*\\b(main|tum|aap|hoon|hai|hain|kya|karo|pyaar|dil|khush|subah|shaam|baat|theek|nahi|haan|mera|meri|mere|khaas|batao|suno|achha|bohot|bahut|chalo|saath|yaad)\\b.*");
             String prefLang = brain.getSettings().optString("voice_lang", "hi-IN");
-            Locale targetLocale = hasDevanagari ? new Locale("hi", "IN") : Locale.forLanguageTag(prefLang);
+            Locale targetLocale = (hasDevanagari || hasHinglish) ? new Locale("hi", "IN") : Locale.forLanguageTag(prefLang);
             applyBestTtsLanguage(targetLocale);
 
-            float rate = (float) brain.getSettings().optDouble("speech_rate", 1.04);
-            tts.setSpeechRate(Math.max(0.75f, Math.min(1.5f, rate)));
-            tts.setPitch(1.06f);
+            float rate = (float) brain.getSettings().optDouble("speech_rate", 0.98);
+            tts.setSpeechRate(Math.max(0.75f, Math.min(1.4f, rate)));
+            tts.setPitch(1.14f);
 
             Bundle params = new Bundle();
             params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC);
