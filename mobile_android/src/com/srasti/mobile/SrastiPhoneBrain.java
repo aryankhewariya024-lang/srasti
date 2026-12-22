@@ -242,17 +242,34 @@ public class SrastiPhoneBrain {
         }
 
         // Alarm / Timer
-        if (low.contains("alarm") || low.contains("अलार्म")) {
+        if (low.contains("alarm") || low.contains("अलार्म") || low.contains("wake me up")
+                || low.contains("jaga dena") || low.contains("utha dena")) {
+            Matcher mRel = Pattern.compile("(\\d+)\\s*(min|minute|minutes|ghante|ghanta|hr|hour|hours)", Pattern.CASE_INSENSITIVE).matcher(low);
+            if (mRel.find() && (low.contains("baad") || low.contains("mein") || low.contains(" in ") || low.contains("after"))) {
+                int val = Math.max(1, Integer.parseInt(mRel.group(1)));
+                String unit = mRel.group(2).toLowerCase(Locale.ROOT);
+                int mins = (unit.startsWith("g") || unit.startsWith("h")) ? val * 60 : val;
+                java.util.Calendar cal = java.util.Calendar.getInstance();
+                cal.add(java.util.Calendar.MINUTE, mins);
+                int h = cal.get(java.util.Calendar.HOUR_OF_DAY);
+                int m = cal.get(java.util.Calendar.MINUTE);
+                return controller.execute("set_alarm", h + ":" + m, "SRASTI Alarm (" + mins + "m)").optString("note");
+            }
             Matcher mTime = Pattern.compile("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm|baje)?", Pattern.CASE_INSENSITIVE).matcher(low);
             if (mTime.find()) {
                 int h = Integer.parseInt(mTime.group(1));
                 int m = mTime.group(2) != null ? Integer.parseInt(mTime.group(2)) : 0;
                 String ampm = mTime.group(3) != null ? mTime.group(3).toLowerCase(Locale.ROOT) : "";
                 if ("pm".equals(ampm) && h < 12) h += 12;
-                if ("am".equals(ampm) && h == 12) h = 0;
-                if ((low.contains("shaam") || low.contains("night") || low.contains("raat")) && h < 12) h += 12;
+                else if ("am".equals(ampm) && h == 12) h = 0;
+                else if ((low.contains("shaam") || low.contains("evening") || low.contains("night") || low.contains("raat")) && h < 12) h += 12;
+                else if (low.contains("dopahar") && h >= 1 && h <= 5) h += 12;
                 return controller.execute("set_alarm", h + ":" + m, "SRASTI Alarm").optString("note");
             }
+            if (low.contains("open") || low.contains("khol") || low.contains("show")) {
+                return controller.execute("open_app", "alarm", "").optString("note");
+            }
+            return "Kis time ka alarm lagana hai? Jaise boliye: 'subah 6:30 ka alarm lagao' ya '10 minute baad ka alarm'.";
         }
         if (low.contains("timer") || low.contains("टाइमर")) {
             Matcher mSec = Pattern.compile("(\\d+)\\s*(min|minute|minutes|sec|second|seconds|hr|hour)?", Pattern.CASE_INSENSITIVE).matcher(low);

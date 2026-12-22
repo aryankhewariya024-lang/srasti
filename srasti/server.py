@@ -226,6 +226,8 @@ class SrastiRuntime:
         if title == "Confirmation Required":
             self.voice.open_followup_window(45.0)
             self.speak_if_enabled(f"Permission required: {message} Say confirm or cancel.")
+        elif severity == "alarm" or "Alarm" in title:
+            self.speak_if_enabled(f"Alarm! {message}")
         try:
             from winotify import Notification
 

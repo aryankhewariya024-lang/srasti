@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -87,7 +88,13 @@ class AutonomousScheduler:
         result_msg = ""
 
         try:
-            if action_type == "reminder":
+            if action_type == "alarm":
+                msg = payload.get("message") or job["name"]
+                self._play_alarm_chime()
+                self._notify("SRASTI Alarm", msg, "alarm")
+                result_msg = f"Alarm rang: {msg}"
+
+            elif action_type == "reminder":
                 msg = payload.get("message") or job["name"]
                 self._notify("SRASTI Reminder", msg, "info")
                 result_msg = f"Delivered reminder: {msg}"
@@ -124,7 +131,7 @@ class AutonomousScheduler:
             # Compute next run
             now = datetime.now(timezone.utc)
             stype = job["schedule_type"]
-            if stype == "once_delay_minutes":
+            if stype in ("once_delay_minutes", "once_time"):
                 self.memory.update_scheduled_job(
                     job["id"], enabled=False, last_run_at=now.isoformat(), last_status="completed"
                 )
@@ -153,6 +160,24 @@ class AutonomousScheduler:
                 job["id"], last_run_at=datetime.now(timezone.utc).isoformat(), last_status=f"error: {exc}"
             )
             return {"ok": False, "error": str(exc)}
+
+    def _play_alarm_chime(self) -> None:
+        if os.name != "nt":
+            return
+
+        def _beep_async() -> None:
+            try:
+                import winsound
+
+                for _ in range(3):
+                    winsound.Beep(880, 220)
+                    time.sleep(0.08)
+                    winsound.Beep(1175, 320)
+                    time.sleep(0.2)
+            except Exception:
+                pass
+
+        threading.Thread(target=_beep_async, daemon=True).start()
 
     def _check_system_health(self) -> None:
         info = self.windows.get_system_info()

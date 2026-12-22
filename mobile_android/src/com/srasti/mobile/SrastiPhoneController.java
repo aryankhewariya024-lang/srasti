@@ -437,9 +437,18 @@ public class SrastiPhoneController {
                 .putExtra(AlarmClock.EXTRA_MESSAGE, (label == null || label.isEmpty()) ? "SRASTI Alarm" : label)
                 .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(i);
+        try {
+            context.startActivity(i);
+        } catch (Exception e) {
+            Intent fallback = new Intent(AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(AlarmClock.EXTRA_HOUR, hour)
+                    .putExtra(AlarmClock.EXTRA_MINUTES, min)
+                    .putExtra(AlarmClock.EXTRA_MESSAGE, (label == null || label.isEmpty()) ? "SRASTI Alarm" : label)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(fallback);
+        }
         res.put("ok", true);
-        res.put("note", String.format(Locale.US, "%02d:%02d ka alarm set kar diya hai.", hour, min));
+        res.put("note", String.format(Locale.US, "Theek hai, maine %02d:%02d ka alarm laga diya hai!", hour, min));
         return res;
     }
 

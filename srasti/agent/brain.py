@@ -555,6 +555,68 @@ class SrastiBrain:
                 return True, f"Web results for '{q}':\n" + "\n".join(lines), steps
             return True, f"Search returned no results or error: {res.get('error', '')}", steps
 
+        # Alarm ("set alarm for 6:30 am", "subah 6 baje ka alarm lagao", "10 minute baad ka alarm")
+        if any(k in low for k in ("alarm", "अलार्म", "wake me up", "jaga dena", "utha dena")):
+            if any(k in low for k in ("cancel", "band", "off", "delete", "hatado", "hata do", "remove")):
+                alarms = [j for j in self.memory.list_scheduled_jobs() if j.get("action_type") == "alarm" and j.get("enabled")]
+                for a in alarms:
+                    self.memory.update_scheduled_job(a["id"], enabled=False)
+                steps.append({"step": f"Cancel {len(alarms)} alarm(s)", "status": "done"})
+                if alarms:
+                    return True, f"Maine {len(alarms)} active alarm band kar diye hain.", steps
+                return True, "Abhi koi active alarm set nahi hai.", steps
+
+            m_rel = re.search(r"(\d+)\s*(min|minute|minutes|ghante|ghanta|hr|hour|hours)", low)
+            if m_rel and any(w in low for w in ("baad", "mein", "me", "in", "after", "later")):
+                val = max(1, int(m_rel.group(1)))
+                unit = m_rel.group(2)
+                mins = val * 60 if unit.startswith(("g", "h")) else val
+                res = self.tools.execute(
+                    "schedule_task",
+                    {
+                        "name": f"Alarm ({mins} min)",
+                        "schedule_type": "once_delay_minutes",
+                        "schedule_expr": str(mins),
+                        "action_type": "alarm",
+                        "message": clean_raw,
+                    },
+                )
+                steps.append({"step": f"Set alarm in {mins} min", "status": "done"})
+                return True, f"Done! Maine {mins} minute baad ka alarm set kar diya hai — time hote hi ring aur voice alert kar doongi.", steps
+
+            m_clk = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje)?", low)
+            if m_clk:
+                hh = int(m_clk.group(1))
+                mm = int(m_clk.group(2) or "0")
+                ampm = (m_clk.group(3) or "").lower()
+                if ampm == "pm" and hh < 12:
+                    hh += 12
+                elif ampm == "am" and hh == 12:
+                    hh = 0
+                elif any(w in low for w in ("shaam", "evening", "raat", "night")) and hh < 12:
+                    hh += 12
+                elif "dopahar" in low and 1 <= hh <= 5:
+                    hh += 12
+                hh = max(0, min(23, hh))
+                mm = max(0, min(59, mm))
+                expr = f"{hh:02d}:{mm:02d}"
+                is_daily = any(w in low for w in ("daily", "everyday", "roz", "har roz"))
+                sched_type = "daily_time" if is_daily else "once_time"
+                self.tools.execute(
+                    "schedule_task",
+                    {
+                        "name": f"Alarm {expr}",
+                        "schedule_type": sched_type,
+                        "schedule_expr": expr,
+                        "action_type": "alarm",
+                        "message": clean_raw,
+                    },
+                )
+                steps.append({"step": f"Set alarm {expr} ({sched_type})", "status": "done"})
+                return True, f"Bilkul! Maine {expr} ka {'daily ' if is_daily else ''}alarm set kar diya hai.", steps
+
+            return True, "Kis time ka alarm lagana hai? Jaise boliye: 'subah 6:30 ka alarm lagao' ya '10 minute baad ka alarm'.", steps
+
         # Reminder ("mujhe kal subah yaad dilana", "remind me in 10 minutes ...")
         if "yaad dilana" in low or low.startswith("remind me"):
             mins = "60"

@@ -412,6 +412,17 @@ def test_brain_local_commands_and_privacy_mode(tmp_path: Path) -> None:
         assert res3["ok"] is True
         assert len(store.list_scheduled_jobs()) == 1
 
+        # Alarm scheduling & cancellation (clock time + relative minutes + cancel)
+        al1 = brain.process_message("subah 6:30 am ka alarm lagao")
+        assert al1["ok"] is True and "06:30" in al1["reply"]
+        al2 = brain.process_message("10 minute baad ka alarm lagao")
+        assert al2["ok"] is True and "10 minute" in al2["reply"]
+        alarm_jobs = [j for j in store.list_scheduled_jobs() if j["action_type"] == "alarm" and j["enabled"]]
+        assert len(alarm_jobs) == 2
+        al_off = brain.process_message("alarm band karo")
+        assert al_off["ok"] is True
+        assert not [j for j in store.list_scheduled_jobs() if j["action_type"] == "alarm" and j["enabled"]]
+
         # Privacy mode blocks cloud LLM reasoning cleanly
         store.update_settings({"privacy_mode": True})
         res4 = brain.process_message("Explain quantum entanglement in detail")
@@ -436,6 +447,19 @@ def test_autonomous_scheduler_executes_job(tmp_path: Path) -> None:
         res = sched.run_job_now(job["id"])
         assert res["ok"] is True
         assert len(store.list_notifications()) >= 1
+
+        alarm_job = store.add_scheduled_job(
+            name="Alarm 06:30",
+            schedule_type="once_time",
+            schedule_expr="06:30",
+            action_type="alarm",
+            action_payload={"message": "Wake up!"},
+            next_run_at="2020-01-01T00:00:00+00:00",
+        )
+        sched._play_alarm_chime = lambda: None  # type: ignore[method-assign]
+        al_res = sched.run_job_now(alarm_job["id"])
+        assert al_res["ok"] is True and "Alarm rang" in al_res["result"]
+        assert not store.get_scheduled_job(alarm_job["id"])["enabled"]
     finally:
         store.close()
 

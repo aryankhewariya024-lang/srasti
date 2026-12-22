@@ -667,7 +667,7 @@ class ToolRegistry:
                         "name": {"type": "string", "description": "Task or reminder name"},
                         "schedule_type": {
                             "type": "string",
-                            "enum": ["once_delay_minutes", "interval_minutes", "daily_time"],
+                            "enum": ["once_delay_minutes", "interval_minutes", "daily_time", "once_time"],
                         },
                         "schedule_expr": {
                             "type": "string",
@@ -675,7 +675,7 @@ class ToolRegistry:
                         },
                         "action_type": {
                             "type": "string",
-                            "enum": ["reminder", "morning_briefing", "organize_downloads", "unfinished_tasks"],
+                            "enum": ["alarm", "reminder", "morning_briefing", "organize_downloads", "unfinished_tasks"],
                         },
                         "message": {"type": "string", "description": "Reminder message if action_type is reminder"},
                     },
@@ -825,7 +825,7 @@ class ToolRegistry:
             next_run = (now + timedelta(minutes=mins)).isoformat()
             expr = str(mins)
         else:
-            # daily_time HH:MM in local time
+            # daily_time or once_time HH:MM in local time
             expr = schedule_expr.strip()
             try:
                 hh, mm = [int(x) for x in expr.split(":", 1)]
