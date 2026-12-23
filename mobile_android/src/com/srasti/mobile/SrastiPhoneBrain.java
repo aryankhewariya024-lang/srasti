@@ -12,6 +12,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -232,6 +233,14 @@ public class SrastiPhoneBrain {
                 }
                 return "बिल्कुल! अब मैं " + currentMoodLabel + " मूड में हूँ — बोलिए, क्या बात करें?";
             }
+        }
+
+        // Weather & 3-day Forecast
+        if (low.contains("weather") || low.contains("forecast") || low.contains("mausam")
+                || low.contains("temperature") || low.contains("barish") || low.contains("rain")
+                || low.contains("मौसम") || low.contains("बारिश") || low.contains("तापमान")) {
+            JSONObject w = fetchWeatherForecast(extractWeatherCity(raw));
+            return w.optBoolean("ok") ? w.optString("summary") : w.optString("error", "Weather abhi fetch nahi ho paya.");
         }
 
         // Remember command
@@ -539,6 +548,8 @@ public class SrastiPhoneBrain {
                         } else if ("save_memory".equals(fname)) {
                             addMemory(fargs.optString("key", "preference"), fargs.optString("content", ""));
                             result = new JSONObject().put("ok", true).put("note", "Saved to phone memory.");
+                        } else if ("get_weather".equals(fname)) {
+                            result = fetchWeatherForecast(fargs.optString("city", ""));
                         } else {
                             result = new JSONObject().put("ok", false).put("error", "Unknown tool");
                         }
@@ -582,9 +593,113 @@ public class SrastiPhoneBrain {
                                 .put("content", new JSONObject().put("type", "STRING")))
                         .put("required", new JSONArray().put("key").put("content")));
 
+        JSONObject weatherDecl = new JSONObject()
+                .put("name", "get_weather")
+                .put("description", "Get current live weather and 3-day forecast (temperature, humidity, wind, rain chances) for a city or current location.")
+                .put("parameters", new JSONObject()
+                        .put("type", "OBJECT")
+                        .put("properties", new JSONObject()
+                                .put("city", new JSONObject().put("type", "STRING"))));
+
         return new JSONArray().put(
-                new JSONObject().put("functionDeclarations", new JSONArray().put(controlDecl).put(memDecl))
+                new JSONObject().put("functionDeclarations", new JSONArray().put(controlDecl).put(memDecl).put(weatherDecl))
         );
+    }
+
+    private String extractWeatherCity(String raw) {
+        String cleaned = (raw == null ? "" : raw).replaceAll("[^\\p{L}\\p{N}\\s-]", " ").trim();
+        String[] stop = {"aaj","kal","parso","today","tomorrow","ka","ki","ke","mein","me","in","at","of","for",
+                "weather","forecast","forecasting","mausam","temperature","temp","barish","rain","rainy",
+                "kaisa","kaisi","kaise","hai","hoga","hogi","honge","batao","bata","bataye","tell","me",
+                "what","whats","is","the","will","it","kya","please","check","report","how","chances","chance",
+                "मौसम","बारिश","तापमान","कैसा","बताओ","आज","कल"};
+        java.util.HashSet<String> sw = new java.util.HashSet<>(java.util.Arrays.asList(stop));
+        StringBuilder sb = new StringBuilder();
+        for (String tok : cleaned.split("\\s+")) {
+            if (!tok.isEmpty() && !sw.contains(tok.toLowerCase(Locale.ROOT))) {
+                if (sb.length() > 0) sb.append(" ");
+                sb.append(tok);
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private JSONObject fetchWeatherForecast(String city) {
+        JSONObject out = new JSONObject();
+        try {
+            String target = (city == null || city.trim().isEmpty())
+                    ? ""
+                    : URLEncoder.encode(city.trim(), StandardCharsets.UTF_8.name()).replace("+", "%20");
+            HttpURLConnection conn = (HttpURLConnection) new URL("https://wttr.in/" + target + "?format=j1").openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(7000);
+            conn.setReadTimeout(9000);
+            conn.setRequestProperty("User-Agent", "curl/8.0");
+            int code = conn.getResponseCode();
+            if (code == 200) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                conn.disconnect();
+                JSONObject data = new JSONObject(sb.toString());
+                JSONArray curArr = data.optJSONArray("current_condition");
+                JSONArray areaArr = data.optJSONArray("nearest_area");
+                JSONArray daysArr = data.optJSONArray("weather");
+                if (curArr != null && curArr.length() > 0) {
+                    JSONObject cur = curArr.getJSONObject(0);
+                    String loc = (city != null && !city.trim().isEmpty()) ? city.trim() : "आपके शहर";
+                    if ((city == null || city.trim().isEmpty()) && areaArr != null && areaArr.length() > 0) {
+                        JSONArray an = areaArr.getJSONObject(0).optJSONArray("areaName");
+                        if (an != null && an.length() > 0) loc = an.getJSONObject(0).optString("value", loc);
+                    }
+                    String temp = cur.optString("temp_C", "--");
+                    String feels = cur.optString("FeelsLikeC", temp);
+                    String hum = cur.optString("humidity", "--");
+                    String wind = cur.optString("windspeedKmph", "--");
+                    String desc = "Clear";
+                    JSONArray wd = cur.optJSONArray("weatherDesc");
+                    if (wd != null && wd.length() > 0) desc = wd.getJSONObject(0).optString("value", "Clear");
+
+                    String[] labels = {"आज", "कल", "परसों"};
+                    StringBuilder fcast = new StringBuilder();
+                    if (daysArr != null) {
+                        for (int i = 0; i < Math.min(3, daysArr.length()); i++) {
+                            JSONObject d = daysArr.getJSONObject(i);
+                            String minC = d.optString("mintempC", "--");
+                            String maxC = d.optString("maxtempC", "--");
+                            int maxRain = 0;
+                            String dDesc = desc;
+                            JSONArray hourly = d.optJSONArray("hourly");
+                            if (hourly != null && hourly.length() > 0) {
+                                for (int h = 0; h < hourly.length(); h++) {
+                                    int rPct = hourly.getJSONObject(h).optInt("chanceofrain", 0);
+                                    if (rPct > maxRain) maxRain = rPct;
+                                }
+                                JSONArray hDesc = hourly.getJSONObject(hourly.length() / 2).optJSONArray("weatherDesc");
+                                if (hDesc != null && hDesc.length() > 0) dDesc = hDesc.getJSONObject(0).optString("value", desc);
+                            }
+                            if (fcast.length() > 0) fcast.append(" | ");
+                            fcast.append(labels[i]).append(": ").append(minC).append(" से ").append(maxC)
+                                    .append("°C (").append(dDesc).append(", बारिश ").append(maxRain).append("%)");
+                        }
+                    }
+                    String summary = loc + " में अभी " + temp + "°C (" + desc + ", महसूस " + feels
+                            + "°C, नमी " + hum + "%, हवा " + wind + " km/h) है। पूर्वानुमान — " + fcast;
+                    out.put("ok", true);
+                    out.put("summary", summary);
+                    return out;
+                }
+            } else {
+                conn.disconnect();
+            }
+        } catch (Exception ignored) {}
+        try {
+            out.put("ok", false);
+            out.put("error", "अभी मौसम की जानकारी नहीं मिल पाई — इंटरनेट कनेक्शन चेक करके फिर पूछिएगा।");
+        } catch (Exception ignored) {}
+        return out;
     }
 
     private JSONObject postJson(String urlStr, JSONObject payload) throws Exception {

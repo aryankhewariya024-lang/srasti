@@ -84,17 +84,109 @@ _LOVE_REPLIES = [
 ]
 
 
-def _fetch_weather(city: str) -> str | None:
+_WEATHER_STOPWORDS = {
+    "aaj", "kal", "parso", "today", "tomorrow", "ka", "ki", "ke", "mein", "me", "in", "at", "of", "for",
+    "weather", "forecast", "forecasting", "mausam", "temperature", "temp", "barish", "rain", "rainy",
+    "kaisa", "kaisi", "kaise", "hai", "hoga", "hogi", "honge", "batao", "bata", "bataye", "tell", "me",
+    "what", "whats", "what's", "is", "the", "will", "it", "kya", "please", "check", "report", "how",
+    "chances", "chance", "मौसम", "बारिश", "तापमान", "कैसा", "बताओ", "आज", "कल",
+}
+
+
+def extract_weather_city(text: str) -> str:
+    """Extract city name from natural Hindi/Hinglish/English weather queries, or '' for local IP."""
+    cleaned = re.sub(r"[^\w\s\u0900-\u097F-]", " ", text or "").strip()
+    tokens = [t for t in cleaned.split() if t.lower() not in _WEATHER_STOPWORDS]
+    city = " ".join(tokens).strip()
+    return city[:60]
+
+
+def fetch_weather_forecast(city: str = "") -> dict[str, Any]:
+    """Fetch live weather and 3-day forecast using wttr.in JSON API with text fallback."""
+    target = quote(city.strip() or "")
     try:
-        target = quote(city.strip() or "")
+        with httpx.Client(timeout=8.0, follow_redirects=True) as client:
+            r = client.get(
+                f"https://wttr.in/{target}?format=j1",
+                headers={"User-Agent": "curl/8.0"},
+            )
+            if r.status_code == 200:
+                data = r.json()
+                cur_list = data.get("current_condition") or []
+                area_list = data.get("nearest_area") or []
+                days_raw = data.get("weather") or []
+                if cur_list:
+                    cur = cur_list[0]
+                    area = ""
+                    if area_list:
+                        a0 = area_list[0]
+                        aname = ((a0.get("areaName") or [{}])[0]).get("value", "")
+                        country = ((a0.get("country") or [{}])[0]).get("value", "")
+                        area = ", ".join(x for x in (aname, country) if x)
+                    loc_label = city.strip().title() if city.strip() else (area or "your area")
+                    desc = ((cur.get("weatherDesc") or [{}])[0]).get("value", "Clear")
+                    temp_c = cur.get("temp_C", "--")
+                    feels_c = cur.get("FeelsLikeC", temp_c)
+                    humidity = cur.get("humidity", "--")
+                    wind_kmph = cur.get("windspeedKmph", "--")
+
+                    day_labels = ["Today", "Tomorrow", "Day After"]
+                    days: list[dict[str, Any]] = []
+                    forecast_parts: list[str] = []
+                    for idx, d in enumerate(days_raw[:3]):
+                        hourly = d.get("hourly") or []
+                        rain_pct = max((int(h.get("chanceofrain", 0) or 0) for h in hourly), default=0)
+                        mid = hourly[len(hourly) // 2] if hourly else {}
+                        d_desc = ((mid.get("weatherDesc") or [{}])[0]).get("value", desc)
+                        d_min = d.get("mintempC", "--")
+                        d_max = d.get("maxtempC", "--")
+                        lbl = day_labels[idx] if idx < len(day_labels) else d.get("date", f"Day {idx + 1}")
+                        days.append(
+                            {
+                                "label": lbl,
+                                "date": d.get("date", ""),
+                                "min_c": d_min,
+                                "max_c": d_max,
+                                "condition": d_desc,
+                                "rain_chance": rain_pct,
+                            }
+                        )
+                        forecast_parts.append(f"{lbl}: {d_min}-{d_max}°C ({d_desc}, rain {rain_pct}%)")
+
+                    summary = (
+                        f"{loc_label} में अभी {temp_c}°C ({desc}, feels like {feels_c}°C, "
+                        f"humidity {humidity}%, wind {wind_kmph} km/h) है। "
+                        f"Forecast — " + " | ".join(forecast_parts)
+                    )
+                    return {
+                        "ok": True,
+                        "location": loc_label,
+                        "current_temp_c": temp_c,
+                        "feels_like_c": feels_c,
+                        "condition": desc,
+                        "humidity": humidity,
+                        "wind_kmph": wind_kmph,
+                        "days": days,
+                        "summary": summary,
+                    }
+    except Exception:
+        pass
+
+    try:
         url = f"https://wttr.in/{target}?format=%l:+%C,+%t+(feels+like+%f),+Humidity+%h,+Wind+%w"
         with httpx.Client(timeout=6.0, follow_redirects=True) as client:
             r = client.get(url, headers={"User-Agent": "curl/8.0"})
             if r.status_code == 200 and r.text.strip() and "Unknown location" not in r.text:
-                return r.text.strip()
+                txt = r.text.strip()
+                return {"ok": True, "location": city.strip() or "your area", "days": [], "summary": txt}
     except Exception:
         pass
-    return None
+    return {"ok": False, "error": "Abhi weather server se live data nahi mil paya, thodi der baad try karein."}
+
+
+def _fetch_weather(city: str) -> str | None:
+    res = fetch_weather_forecast(city)
+    return res["summary"] if res.get("ok") else None
 
 
 def _fetch_live_answer(query: str) -> str | None:
@@ -343,13 +435,16 @@ def handle_conversational_and_general(
             formatted = int(val) if val.is_integer() else round(val, 4)
             return True, f"Iska answer hai: {formatted}"
 
-    # 7. Weather
-    m_weather = re.search(r"(?:weather|mausam|temperature|temp)\s*(?:in|at|of|ka|mein)?\s*([a-zA-Z\s]*)$", low)
-    if allow_web and ("weather" in low or "mausam" in low or "temperature" in low):
-        city = m_weather.group(1).strip() if m_weather else ""
-        w = _fetch_weather(city)
-        if w:
-            return True, f"Live weather report: {w}"
+    # 7. Weather & 3-day Forecast
+    if allow_web and any(
+        k in low
+        for k in ("weather", "forecast", "mausam", "temperature", "barish", "rain", "मौसम", "बारिश", "तापमान")
+    ):
+        city = extract_weather_city(raw)
+        res = fetch_weather_forecast(city)
+        if res.get("ok"):
+            return True, res["summary"]
+        return True, res.get("error", "Weather data abhi fetch nahi ho paya.")
 
     # 8. General knowledge live Q&A fallback when no LLM API key is configured
     if allow_web and (

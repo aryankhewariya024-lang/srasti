@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from srasti.agent.conversational import fetch_weather_forecast
 from srasti.agent.study import explain_study_topic_offline, search_book_or_notes
 from srasti.automation.confirmations import ConfirmationGate
 from srasti.automation.web import fetch_webpage_text, search_web
@@ -700,6 +701,19 @@ class ToolRegistry:
                     "required": ["platform"],
                 },
                 handler=self._check_social_handler,
+            )
+        )
+        self._register(
+            ToolSpec(
+                name="get_weather",
+                description="Get current live weather and 3-day forecast (temperature, humidity, wind, rain chances) for a city or current location.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "city": {"type": "string", "description": "City name (optional; leave empty for current location)"}
+                    },
+                },
+                handler=lambda city="": fetch_weather_forecast(city),
             )
         )
         self._register(

@@ -433,6 +433,54 @@ def test_brain_local_commands_and_privacy_mode(tmp_path: Path) -> None:
         assert brain.process_message("auto mood on karo")["ok"] is True
         assert store.get_settings()["conversation_mood"] == "auto"
 
+        # Weather & 3-day forecasting (mocked wttr.in JSON response)
+        from srasti.agent import conversational as conv_mod
+
+        class _FakeWeatherResp:
+            status_code = 200
+            text = ""
+
+            @staticmethod
+            def json() -> dict:
+                return {
+                    "current_condition": [
+                        {
+                            "temp_C": "22",
+                            "FeelsLikeC": "21",
+                            "humidity": "55",
+                            "windspeedKmph": "12",
+                            "weatherDesc": [{"value": "Partly cloudy"}],
+                        }
+                    ],
+                    "nearest_area": [{"areaName": [{"value": "Delhi"}], "country": [{"value": "India"}]}],
+                    "weather": [
+                        {"date": "2026-12-23", "mintempC": "11", "maxtempC": "24", "hourly": [{"chanceofrain": "10", "weatherDesc": [{"value": "Sunny"}]}]},
+                        {"date": "2026-12-24", "mintempC": "12", "maxtempC": "23", "hourly": [{"chanceofrain": "40", "weatherDesc": [{"value": "Light rain"}]}]},
+                    ],
+                }
+
+        class _FakeClient:
+            def __init__(self, *a, **kw) -> None:
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a) -> None:
+                pass
+
+            def get(self, *a, **kw):
+                return _FakeWeatherResp()
+
+        orig_client = conv_mod.httpx.Client
+        try:
+            conv_mod.httpx.Client = _FakeClient  # type: ignore[assignment]
+            w_res = brain.process_message("Delhi ka weather forecast batao")
+            assert w_res["ok"] is True
+            assert "Delhi" in w_res["reply"] and "22°C" in w_res["reply"] and "Tomorrow" in w_res["reply"]
+        finally:
+            conv_mod.httpx.Client = orig_client  # type: ignore[assignment]
+
         # Privacy mode blocks cloud LLM reasoning cleanly
         store.update_settings({"privacy_mode": True})
         res4 = brain.process_message("Explain quantum entanglement in detail")

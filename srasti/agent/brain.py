@@ -8,7 +8,7 @@ import threading
 from datetime import datetime
 from typing import Any, Callable
 
-from srasti.agent.conversational import handle_conversational_and_general
+from srasti.agent.conversational import extract_weather_city, handle_conversational_and_general
 from srasti.agent.personality import MOODS, PersonalityEngine
 from srasti.agent.study import explain_study_topic_offline
 from srasti.agent.tools import ToolRegistry
@@ -569,6 +569,16 @@ class SrastiBrain:
                 f"Active window: '{info.get('active_window') or 'None'}'. Top processes: {top}."
             )
             return True, msg, steps
+
+        # Weather & 3-day forecast ("aaj ka mausam kaisa hai", "Delhi weather forecast", "kal barish hogi kya")
+        if any(k in low for k in ("weather", "forecast", "mausam", "temperature", "barish", "rain", "मौसम", "बारिश", "तापमान")):
+            if self.memory.get_settings().get("privacy_mode"):
+                steps.append({"step": "Weather blocked by Privacy Mode", "status": "skipped"})
+                return True, "Privacy Mode ON hai, isliye live weather lookup abhi band hai.", steps
+            city = extract_weather_city(clean_raw)
+            res = self.tools.execute("get_weather", {"city": city})
+            steps.append({"step": f"Weather forecast ({city or 'auto'})", "status": "done" if res.get("ok") else "failed"})
+            return True, res.get("summary") or res.get("error", "Weather data fetch nahi ho paya."), steps
 
         # Search web
         m_web = re.match(r"^(?:search|google|internet search)\s+(?:for\s+)?(.+)$", low)
