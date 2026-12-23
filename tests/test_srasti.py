@@ -423,9 +423,15 @@ def test_brain_local_commands_and_privacy_mode(tmp_path: Path) -> None:
         assert al_off["ok"] is True
         assert not [j for j in store.list_scheduled_jobs() if j["action_type"] == "alarm" and j["enabled"]]
 
-        # Protective loving scolding on dramatic "m mar rha hu"
+        # Protective loving scolding on dramatic "m mar rha hu" & Personality Engine moods
         scold_res = brain.process_message("m mar rha hu")
         assert scold_res["ok"] is True and ("ख़बरदार" in scold_res["reply"] or "डाँट" in scold_res["reply"])
+        assert scold_res["mood"]["mood"] == "protective"
+
+        mood_sw = brain.process_message("playful mood mein aao")
+        assert mood_sw["ok"] is True and store.get_settings()["conversation_mood"] == "playful"
+        assert brain.process_message("auto mood on karo")["ok"] is True
+        assert store.get_settings()["conversation_mood"] == "auto"
 
         # Privacy mode blocks cloud LLM reasoning cleanly
         store.update_settings({"privacy_mode": True})
@@ -486,10 +492,13 @@ def test_fastapi_endpoints_end_to_end(tmp_path: Path) -> None:
             assert entry["configured"] is True
             assert entry["masked"] == "sk-t...7890"
 
-            # Chat local command
+            # Chat local command & mood API
             chat = client.post("/api/chat", json={"message": "laptop status", "speak": False}).json()
             assert chat["ok"] is True
             assert "CPU" in chat["reply"]
+            mood_res = client.post("/api/mood", json={"mood": "playful"}).json()
+            assert mood_res["ok"] is True and mood_res["mood"]["mood"] == "playful"
+            assert client.post("/api/mood", json={"mood": "auto"}).json()["ok"] is True
 
             # 1-click Talk Now endpoint
             listen_once = client.post("/api/voice/listen-once").json()

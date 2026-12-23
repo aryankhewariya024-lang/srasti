@@ -24,9 +24,53 @@ public class SrastiPhoneBrain {
     private final SharedPreferences prefs;
     private final SrastiPhoneController controller;
 
+    private String currentMood = "sweet";
+    private String currentMoodLabel = "Sweet & Loving";
+
     public SrastiPhoneBrain(Context context, SrastiPhoneController controller) {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.controller = controller;
+        refreshMood("");
+    }
+
+    public JSONObject getCurrentMood() {
+        JSONObject m = new JSONObject();
+        try {
+            m.put("mood", currentMood);
+            m.put("label", currentMoodLabel);
+        } catch (Exception ignored) {}
+        return m;
+    }
+
+    private void refreshMood(String text) {
+        String cfg = prefs.getString("conversation_mood", "auto").toLowerCase(Locale.ROOT);
+        String low = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        if (low.contains("mar rha") || low.contains("mar raha") || low.contains("mar rahi")
+                || low.contains("mar jaunga") || low.contains("mar jau") || low.contains("मर रहा")
+                || low.contains("मर जाऊँ") || low.contains("i am dying") || low.contains("i'm dying")
+                || low.contains("kill myself") || low.contains("end my life")) {
+            currentMood = "protective";
+            currentMoodLabel = "Protective Care";
+            return;
+        }
+        String chosen;
+        if (!"auto".equals(cfg) && ("sweet".equals(cfg) || "playful".equals(cfg) || "caring".equals(cfg) || "focus".equals(cfg) || "protective".equals(cfg))) {
+            chosen = cfg;
+        } else if (low.contains("sad") || low.contains("udaas") || low.contains("tired") || low.contains("thak") || low.contains("stress") || low.contains("lonely") || low.contains("akela")) {
+            chosen = "caring";
+        } else if (low.contains("date") || low.contains("flirt") || low.contains("cute") || low.contains("love") || low.contains("pyaar") || low.contains("joke") || low.contains("funny")) {
+            chosen = "playful";
+        } else if (low.contains("open ") || low.contains("kholo") || low.contains("alarm") || low.contains("battery") || low.contains("code") || low.contains("study") || low.contains("explain")) {
+            chosen = "focus";
+        } else {
+            chosen = "sweet";
+        }
+        currentMood = chosen;
+        if ("playful".equals(chosen)) currentMoodLabel = "Playful & Witty";
+        else if ("caring".equals(chosen)) currentMoodLabel = "Caring & Deep";
+        else if ("focus".equals(chosen)) currentMoodLabel = "JARVIS Focus";
+        else if ("protective".equals(chosen)) currentMoodLabel = "Protective Care";
+        else currentMoodLabel = "Sweet & Loving";
     }
 
     public JSONObject getSettings() {
@@ -45,6 +89,7 @@ public class SrastiPhoneBrain {
             s.put("voice_lang", prefs.getString("voice_lang", "hi-IN"));
             s.put("tts_enabled", prefs.getBoolean("tts_enabled", true));
             s.put("live_voice", prefs.getBoolean("live_voice", true));
+            s.put("conversation_mood", prefs.getString("conversation_mood", "auto"));
             s.put("speech_rate", (double) prefs.getFloat("speech_rate", 0.98f));
         } catch (Exception ignored) {}
         return s;
@@ -64,8 +109,14 @@ public class SrastiPhoneBrain {
         if (upd.has("voice_lang")) ed.putString("voice_lang", upd.optString("voice_lang", "hi-IN"));
         if (upd.has("tts_enabled")) ed.putBoolean("tts_enabled", upd.optBoolean("tts_enabled", true));
         if (upd.has("live_voice")) ed.putBoolean("live_voice", upd.optBoolean("live_voice", true));
-        if (upd.has("speech_rate")) ed.putFloat("speech_rate", (float) upd.optDouble("speech_rate", 1.04));
+        if (upd.has("conversation_mood")) {
+            ed.putString("conversation_mood", upd.optString("conversation_mood", "auto"));
+        }
+        if (upd.has("speech_rate")) ed.putFloat("speech_rate", (float) upd.optDouble("speech_rate", 0.98));
         ed.apply();
+        if (upd.has("conversation_mood")) {
+            refreshMood("");
+        }
     }
 
     public JSONArray getMemories() {
@@ -137,6 +188,7 @@ public class SrastiPhoneBrain {
             return out;
         }
         appendHistory("user", text);
+        refreshMood(text);
 
         String reply;
         String fastReply = tryFastPhoneCommand(text);
@@ -155,12 +207,32 @@ public class SrastiPhoneBrain {
         try {
             out.put("ok", true);
             out.put("reply", reply);
+            out.put("mood", currentMood);
+            out.put("mood_label", currentMoodLabel);
         } catch (Exception ignored) {}
         return out;
     }
 
     private String tryFastPhoneCommand(String raw) {
         String low = raw.toLowerCase(Locale.ROOT).trim();
+
+        // Voice mood switching ("playful mood mein aao", "sweet mood on", "focus mode", "auto mood")
+        if (low.contains("mood") || low.contains("mode") || low.contains("अंदाज़")) {
+            String targetMood = null;
+            if (low.contains("auto") || low.contains("normal") || low.contains("default")) targetMood = "auto";
+            else if (low.contains("sweet") || low.contains("pyaar") || low.contains("love") || low.contains("मीठी")) targetMood = "sweet";
+            else if (low.contains("playful") || low.contains("flirt") || low.contains("fun") || low.contains("masti")) targetMood = "playful";
+            else if (low.contains("caring") || low.contains("deep") || low.contains("emotional") || low.contains("calm")) targetMood = "caring";
+            else if (low.contains("focus") || low.contains("jarvis") || low.contains("work") || low.contains("study")) targetMood = "focus";
+            if (targetMood != null) {
+                prefs.edit().putString("conversation_mood", targetMood).apply();
+                refreshMood("");
+                if ("auto".equals(targetMood)) {
+                    return "ठीक है जान, अब मैं अपने आप आपकी बात और मूड के हिसाब से अंदाज़ बदल लूँगी!";
+                }
+                return "बिल्कुल! अब मैं " + currentMoodLabel + " मूड में हूँ — बोलिए, क्या बात करें?";
+            }
+        }
 
         // Remember command
         Matcher mRem = Pattern.compile("^(?:remember(?:\\s+that)?|yaad\\s+rakhna(?:\\s+ki)?)\\s+(.+)$", Pattern.CASE_INSENSITIVE).matcher(raw);
@@ -365,7 +437,15 @@ public class SrastiPhoneBrain {
                 memBuf.append("- ").append(m.optString("key")).append(": ").append(m.optString("content")).append("\n");
             }
             String nowStr = new SimpleDateFormat("EEE, dd MMM yyyy hh:mm a", Locale.US).format(new Date());
+            String moodInstruction = "Active Mood (" + currentMoodLabel + "): ";
+            if ("playful".equals(currentMood)) moodInstruction += "Be sparkly, witty, playfully flirty, and fun with gentle teasing.";
+            else if ("caring".equals(currentMood)) moodInstruction += "Slow down, soothe gently, listen deeply with empathy, and comfort them.";
+            else if ("focus".equals(currentMood)) moodInstruction += "Be sharp, intelligent, and crisp like JARVIS while keeping your warm personal touch.";
+            else if ("protective".equals(currentMood)) moodInstruction += "Lovingly and firmly scold them for reckless or self-neglecting talk ('ख़बरदार जो दुबारा ऐसा बोला!') and insist they take care of themselves.";
+            else moodInstruction += "Be extra sweet, loving, affectionate, and warm like their dearest companion.";
+
             String sysPrompt = "You are SRASTI, a deeply affectionate, sweet, gentle, and emotionally intelligent personal AI companion inspired by JARVIS. "
+                    + "Maintain one consistent personality and natural speaking rhythm. " + moodInstruction + " "
                     + "Treat the user as your dearest, most lovable, special person in the world — speak with sincere warmth, tender care, soft playfulness, and soothing sweetness. "
                     + "Use rich, graceful, natural Hindi vocabulary written cleanly in Devanagari script (e.g., 'आप मेरे सबसे ख़ास हैं', 'मुस्कुराइए', 'दिल से', 'सुकून', 'प्यारे', 'सुनिए न') whenever speaking Hindi or Hinglish so voice pronunciation sounds crystal-clear and melodious, keeping only app/tech names like YouTube, WhatsApp, Chrome, Alarm in English. "
                     + "Never sound robotic or mechanical. Share thoughtful follow-up questions so the user enjoys talking with you continuously like their closest companion. "

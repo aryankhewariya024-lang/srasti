@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Callable
 
 from srasti.agent.conversational import handle_conversational_and_general
+from srasti.agent.personality import MOODS, PersonalityEngine
 from srasti.agent.study import explain_study_topic_offline
 from srasti.agent.tools import ToolRegistry
 from srasti.memory.store import MemoryStore
@@ -33,6 +34,8 @@ class SrastiBrain:
         self._cancel_events: dict[str, threading.Event] = {}
         self._last_contact: str | None = None
         self._client_cache: dict[tuple[str, str, str | None], Any] = {}
+        self.personality = PersonalityEngine()
+        self.current_mood_info: dict[str, Any] = self.personality.infer_mood("")
 
     def _emit(self, event_type: str, payload: dict[str, Any]) -> None:
         if self.on_event:
@@ -93,10 +96,19 @@ class SrastiBrain:
                 "- If the user mentions a textbook PDF or notes file, call `search_book_topic` or `search_files` to read directly from their book!\n"
             )
 
+        mood_info = self.personality.infer_mood(
+            "",
+            configured_mood=str(settings.get("conversation_mood", "auto")),
+            personality_mode=personality,
+            study_mode=bool(settings.get("study_mode", False)),
+        )
+        personality_block = self.personality.build_personality_block(mood_info, user_name)
+
         return (
             f"You are SRASTI, an advanced personal AI desktop agent inspired by JARVIS.\n"
             f"Address the user naturally (preferred name: {user_name}).\n"
             f"{persona_desc}\n"
+            f"{personality_block}"
             f"Languages & Vocabulary: Fluent in rich, graceful, natural Hindi (use clean Devanagari script like 'आप मेरे सबसे ख़ास हैं', 'मुस्कुराइए', 'दिल से', 'सुनिए न' for Hindi words so neural TTS pronounces every syllable sweetly and accurately, keeping only app/tech names like YouTube, WhatsApp, Chrome in English), and fluent English. "
             f"Mirror the user's emotional tone and language naturally (configured preference: {pref_lang}).\n"
             f"Current local time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')} ({time_period}).\n\n"
@@ -149,6 +161,19 @@ class SrastiBrain:
         # Strip wake phrase prefix
         low = re.sub(r"^(hey\s+srasti|srasti)[,\s:]*", "", low).strip()
         clean_raw = re.sub(r"^(hey\s+srasti|srasti)[,\s:]*", "", raw, flags=re.IGNORECASE).strip()
+
+        # Mood switching ("playful mood mein aao", "sweet mood on", "focus mode", "auto mood")
+        switched_mood = self.personality.detect_mood_switch_command(clean_raw)
+        if switched_mood and "study" not in low:
+            updated = self.memory.update_settings({"conversation_mood": switched_mood})
+            info = self.personality.infer_mood(clean_raw, configured_mood=switched_mood)
+            self.current_mood_info = info
+            self._emit("mood_update", info)
+            self._emit("settings_updated", updated)
+            steps.append({"step": f"Set mood: {switched_mood}", "status": "done"})
+            if switched_mood == "auto":
+                return True, "ठीक है जान, अब मैं अपने आप आपकी बात और भावना के हिसाब से मूड ढाल लूँगी!", steps
+            return True, f"बिल्कुल! अब मैं {info['label']} मूड में हूँ — बोलिए, क्या बात करें?", steps
 
         # Study Mode toggle commands
         if any(p in low for p in ["study mode on", "enable study mode", "start study mode", "study mode chalu", "study mode daal"]):
@@ -654,6 +679,13 @@ class SrastiBrain:
 
     def process_message(self, user_text: str, conversation_id: str = "default") -> dict[str, Any]:
         settings = self.memory.get_settings()
+        self.current_mood_info = self.personality.infer_mood(
+            user_text,
+            configured_mood=str(settings.get("conversation_mood", "auto")),
+            personality_mode=str(settings.get("personality_mode", "charming")),
+            study_mode=bool(settings.get("study_mode", False)),
+        )
+        self._emit("mood_update", self.current_mood_info)
         self.memory.add_message("user", user_text, conversation_id=conversation_id)
         task = self.memory.create_task(title=user_text[:72], description=user_text)
         cancel_ev = threading.Event()
@@ -671,7 +703,7 @@ class SrastiBrain:
                 self.memory.add_message("assistant", local_reply, conversation_id=conversation_id)
                 self._emit("task_update", self.memory.get_task(task["id"]) or {})
                 self._emit("state", {"status": "idle", "task_id": None, "activity": ""})
-                return {"ok": True, "reply": local_reply, "task": self.memory.get_task(task["id"])}
+                return {"ok": True, "reply": local_reply, "mood": self.current_mood_info, "task": self.memory.get_task(task["id"])}
 
             # 2. Check privacy mode / external AI allowance
             provider, model, api_key, base_url = self._get_provider_credentials(settings)
@@ -690,7 +722,7 @@ class SrastiBrain:
                 self.memory.add_message("assistant", reply, conversation_id=conversation_id)
                 self._emit("task_update", self.memory.get_task(task["id"]) or {})
                 self._emit("state", {"status": "idle", "task_id": None, "activity": ""})
-                return {"ok": True, "reply": reply, "task": self.memory.get_task(task["id"])}
+                return {"ok": True, "reply": reply, "mood": self.current_mood_info, "task": self.memory.get_task(task["id"])}
 
             if not api_key and provider != "ollama":
                 m_study = re.match(
@@ -709,7 +741,7 @@ class SrastiBrain:
                         self.memory.add_message("assistant", st_res["explanation"], conversation_id=conversation_id)
                         self._emit("task_update", self.memory.get_task(task["id"]) or {})
                         self._emit("state", {"status": "idle", "task_id": None, "activity": ""})
-                        return {"ok": True, "reply": st_res["explanation"], "task": self.memory.get_task(task["id"])}
+                        return {"ok": True, "reply": st_res["explanation"], "mood": self.current_mood_info, "task": self.memory.get_task(task["id"])}
 
                 handled_conv, conv_reply = handle_conversational_and_general(
                     user_text,
@@ -727,7 +759,7 @@ class SrastiBrain:
                     self.memory.add_message("assistant", conv_reply, conversation_id=conversation_id)
                     self._emit("task_update", self.memory.get_task(task["id"]) or {})
                     self._emit("state", {"status": "idle", "task_id": None, "activity": ""})
-                    return {"ok": True, "reply": conv_reply, "task": self.memory.get_task(task["id"])}
+                    return {"ok": True, "reply": conv_reply, "mood": self.current_mood_info, "task": self.memory.get_task(task["id"])}
 
                 reply = (
                     f"Sir, itna deep conversation ya custom task samajhne ke liye '{provider}' API key add karni hogi "
@@ -738,7 +770,7 @@ class SrastiBrain:
                 self.memory.add_message("assistant", reply, conversation_id=conversation_id)
                 self._emit("task_update", self.memory.get_task(task["id"]) or {})
                 self._emit("state", {"status": "idle", "task_id": None, "activity": ""})
-                return {"ok": False, "needs_api_key": True, "reply": reply, "task": self.memory.get_task(task["id"])}
+                return {"ok": False, "needs_api_key": True, "reply": reply, "mood": self.current_mood_info, "task": self.memory.get_task(task["id"])}
 
             # 3. Run multi-step LLM agent loop
             reply, steps = self._run_llm_loop(

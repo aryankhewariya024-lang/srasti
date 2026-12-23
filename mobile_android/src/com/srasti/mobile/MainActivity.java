@@ -388,6 +388,7 @@ public class MainActivity extends Activity {
             try {
                 JSONObject res = new JSONObject();
                 res.put("settings", brain.getSettings());
+                res.put("mood", brain.getCurrentMood());
                 res.put("memories", brain.getMemories());
                 res.put("messages", brain.getHistory());
                 res.put("phone_status", controller.execute("phone_status", "", ""));
@@ -410,6 +411,9 @@ public class MainActivity extends Activity {
                 JSONObject result = brain.processMessage(text);
                 emitJs("window.__srastiOnThinking && window.__srastiOnThinking(false)");
                 String reply = result.optString("reply", "Done.");
+                String mood = result.optString("mood", "sweet");
+                String moodLabel = result.optString("mood_label", "Sweet & Loving");
+                emitJs("window.__srastiOnMood && window.__srastiOnMood(" + JSONObject.quote(mood) + "," + JSONObject.quote(moodLabel) + ")");
                 emitJs("window.__srastiOnReply && window.__srastiOnReply(" + JSONObject.quote(reply) + ")");
                 speakText(reply, "reply_utter");
             });

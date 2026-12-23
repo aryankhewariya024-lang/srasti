@@ -274,6 +274,7 @@ class SrastiRuntime:
         settings = self.memory.get_settings()
         return {
             "state": self._state,
+            "mood": self.brain.current_mood_info,
             "settings": settings,
             "system": self.windows.get_system_info(),
             "memory_stats": self.memory.memory_stats(),
@@ -411,6 +412,23 @@ def create_app(runtime: SrastiRuntime | None = None) -> FastAPI:
         return await asyncio.to_thread(
             rt.handle_user_chat, req.message.strip(), req.conversation_id, req.speak
         )
+
+    @app.post("/api/mood")
+    def set_mood(payload: dict[str, Any]) -> dict[str, Any]:
+        mood = str(payload.get("mood", "auto")).strip().lower()
+        if mood not in {"auto", "sweet", "playful", "caring", "focus", "protective"}:
+            raise HTTPException(status_code=400, detail="Invalid mood")
+        updated = rt.memory.update_settings({"conversation_mood": mood})
+        info = rt.brain.personality.infer_mood(
+            "",
+            configured_mood=mood,
+            personality_mode=str(updated.get("personality_mode", "charming")),
+            study_mode=bool(updated.get("study_mode", False)),
+        )
+        rt.brain.current_mood_info = info
+        rt.broadcast("mood_update", info)
+        rt.broadcast("settings_updated", updated)
+        return {"ok": True, "mood": info, "settings": updated}
 
     @app.post("/api/chat/clear")
     def clear_chat() -> dict[str, Any]:

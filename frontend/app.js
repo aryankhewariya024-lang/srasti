@@ -31,6 +31,7 @@ function App() {
   const [isLocalHost] = useState(() => ["127.0.0.1", "localhost", "::1"].includes(location.hostname));
   const [phoneVoice, setPhoneVoice] = useState(() => localStorage.getItem("srasti_phone_voice") === "1");
   const [orbState, setOrbState] = useState({ status: "idle", task_id: null, activity: "" });
+  const [moodState, setMoodState] = useState({ mood: "sweet", label: "Sweet & Loving", accent: "#00e5ff" });
   const [micMode, setMicMode] = useState("listening");
   const [voiceStatus, setVoiceStatus] = useState("");
   const [pttHeld, setPttHeld] = useState(false);
@@ -64,6 +65,7 @@ function App() {
       setBootError("");
       setMessages(data.messages || []);
       setOrbState(data.state || { status: "idle", task_id: null, activity: "" });
+      if (data.mood) setMoodState(data.mood);
       if (data.voice_status) setVoiceStatus(data.voice_status);
     } catch (err) {
       setBootError(String(err));
@@ -88,6 +90,8 @@ function App() {
         const { type, payload } = msg;
         if (type === "state") {
           setOrbState(payload);
+        } else if (type === "mood_update") {
+          setMoodState(payload);
         } else if (type === "mic_level") {
           const lvl = payload.level || 0;
           audioRef.current.micLevel = lvl;
@@ -490,12 +494,28 @@ function App() {
         <div className="center-col">
           <div className="orb-stage">
             <div className="orb-wrap">
-              <${CoreOrb} status=${orbState.status} audioRef=${audioRef} privacyMode=${privacy} />
+              <${CoreOrb} status=${orbState.status} audioRef=${audioRef} privacyMode=${privacy} mood=${moodState?.mood || "sweet"} />
               <div className="orb-meta">
-                <div className="panel-title">1. SRASTI Status · 3. AI Activity</div>
-                <div className="state-label">${privacy ? "PRIVACY LOCK" : orbState.status}</div>
+                <div className="panel-title">1. SRASTI Status · Mood: ${moodState?.label || "Sweet & Loving"}</div>
+                <div className="state-label" style=${{ color: moodState?.accent || "var(--cyan)" }}>${privacy ? "PRIVACY LOCK" : orbState.status}</div>
                 <div className="activity-sub">
                   ${orbState.activity || (activeTask ? `Running: ${activeTask.title}` : "Standing by for your command, Sir.")}
+                </div>
+                <div style=${{ display: "flex", gap: "5px", flexWrap: "wrap", marginTop: "4px" }}>
+                  ${["auto", "sweet", "playful", "caring", "focus"].map((m) => html`
+                    <button
+                      key=${m}
+                      className=${`small-btn ${(settings.conversation_mood || "auto") === m ? "active" : ""}`}
+                      style=${(settings.conversation_mood || "auto") === m ? { borderColor: "var(--cyan)", color: "var(--cyan)" } : {}}
+                      onClick=${async () => {
+                        const r = await api("/api/mood", { method: "POST", body: JSON.stringify({ mood: m }) });
+                        if (r.mood) setMoodState(r.mood);
+                        if (r.settings) setBoot((prev) => ({ ...prev, settings: r.settings }));
+                      }}
+                    >
+                      ${m.toUpperCase()}
+                    </button>
+                  `)}
                 </div>
                 ${activeTask && html`
                   <button className="pill-btn danger" style=${{ alignSelf: "flex-start" }} onClick=${() => api(`/api/tasks/${activeTask.id}/stop`, { method: "POST" })}>

@@ -87,6 +87,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "user_name": "Sir",
     "preferred_language": "hinglish",  # english | hindi | hinglish
     "personality_mode": "charming",  # charming | professional | friendly
+    "conversation_mood": "auto",  # auto | sweet | playful | caring | focus | protective
     "llm_provider": os.environ.get("SRASTI_LLM_PROVIDER", "gemini"),
     "llm_model": os.environ.get("SRASTI_LLM_MODEL", "gemini-3.5-flash-lite"),
     "ollama_base_url": os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1"),

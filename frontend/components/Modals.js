@@ -127,9 +127,20 @@ export function SettingsModal({ settings, vaultKeys, startupEnabled, onSaveSetti
             <div className="field">
               <label>Personality Mode</label>
               <select value=${form.personality_mode || "charming"} onChange=${(e) => setForm({ ...form, personality_mode: e.target.value })}>
-                <option value="charming">Charming, Witty & Lightly Flirty</option>
+                <option value="charming">Charming, Affectionate & Witty</option>
                 <option value="friendly">Warm & Friendly Companion</option>
                 <option value="professional">Classic Professional JARVIS</option>
+              </select>
+            </div>
+            <div className="field">
+              <label>Conversation Mood</label>
+              <select value=${form.conversation_mood || "auto"} onChange=${(e) => setForm({ ...form, conversation_mood: e.target.value })}>
+                <option value="auto">Auto Adaptive (Smart Mood)</option>
+                <option value="sweet">Sweet & Loving</option>
+                <option value="playful">Playful & Flirty</option>
+                <option value="caring">Caring & Deep Listener</option>
+                <option value="focus">JARVIS Focus</option>
+                <option value="protective">Protective Care</option>
               </select>
             </div>
             <div className="field">

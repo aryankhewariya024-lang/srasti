@@ -74,7 +74,7 @@
       gap: 6px;
       flex-shrink: 0;
     }
-    canvas#orb { width: 152px; height: 152px; cursor: pointer; }
+    canvas#orb { width: 174px; height: 174px; cursor: pointer; }
     .state-tag {
       font-size: 12px; font-weight: 700; letter-spacing: 0.18em;
       text-transform: uppercase; color: var(--cyan);
@@ -192,13 +192,20 @@
     </div>
 
     <div class="orb-box">
-      <canvas id="orb" width="304" height="304" onclick="onOrbTap()"></canvas>
-      <div class="state-tag" id="stateLabel">IDLE</div>
+      <canvas id="orb" width="348" height="348" onclick="onOrbTap()"></canvas>
+      <div class="state-tag" id="stateLabel">IDLE · SWEET</div>
       <div class="hint" id="hintText">Tap the mic and talk in Hindi, Hinglish, or English.</div>
       <div class="voice-row">
         <button class="talk-btn" id="btnTalk" onclick="toggleTalk()">Start Live Voice</button>
         <button class="pill on" id="btnLive" onclick="toggleLiveVoice()">Live Voice: ON</button>
         <button class="pill" onclick="interruptAll()">Stop</button>
+      </div>
+      <div class="voice-row" style="margin-top:2px">
+        <button class="pill" id="mood-auto" onclick="setPhoneMood('auto')">Auto</button>
+        <button class="pill" id="mood-sweet" onclick="setPhoneMood('sweet')">Sweet</button>
+        <button class="pill" id="mood-playful" onclick="setPhoneMood('playful')">Playful</button>
+        <button class="pill" id="mood-caring" onclick="setPhoneMood('caring')">Caring</button>
+        <button class="pill" id="mood-focus" onclick="setPhoneMood('focus')">Focus</button>
       </div>
     </div>
 
@@ -253,6 +260,17 @@
         </select>
       </div>
       <div class="field">
+        <label>Conversation Mood</label>
+        <select id="setMood">
+          <option value="auto">Auto Adaptive (Smart Mood)</option>
+          <option value="sweet">Sweet & Loving</option>
+          <option value="playful">Playful & Flirty</option>
+          <option value="caring">Caring & Deep Listener</option>
+          <option value="focus">JARVIS Focus</option>
+          <option value="protective">Protective Care</option>
+        </select>
+      </div>
+      <div class="field">
         <label>Voice Language (Speech & Replies)</label>
         <select id="setLang">
           <option value="hi-IN">Hindi / Hinglish (hi-IN)</option>
@@ -297,8 +315,10 @@
   </div>
 
   <script>
-    let boot = { settings: {}, memories: [], messages: [], phone_status: {} };
+    let boot = { settings: {}, mood: { mood: "sweet", label: "Sweet & Loving" }, memories: [], messages: [], phone_status: {} };
     let orbMode = "idle"; // idle | listening | thinking | speaking
+    let activeMood = "sweet";
+    let activeMoodLabel = "Sweet & Loving";
     let micLevel = 0;
 
     function refreshBoot() {
@@ -310,6 +330,16 @@
       renderMessages();
       const s = boot.settings || {};
       const ps = boot.phone_status || {};
+      if (boot.mood) {
+        activeMood = boot.mood.mood || "sweet";
+        activeMoodLabel = boot.mood.label || "Sweet & Loving";
+      }
+      const cfgMood = s.conversation_mood || "auto";
+      ["auto", "sweet", "playful", "caring", "focus"].forEach((m) => {
+        const el = document.getElementById("mood-" + m);
+        if (el) el.className = "pill " + (cfgMood === m ? "on" : "");
+      });
+      document.getElementById("stateLabel").textContent = orbMode.toUpperCase() + " · " + activeMoodLabel.toUpperCase();
       const live = !!s.live_voice;
       document.getElementById("btnLive").textContent = live ? "Live Voice: ON" : "Live Voice: OFF";
       document.getElementById("btnLive").className = "pill " + (live ? "on" : "");
@@ -343,7 +373,7 @@
 
     function setOrb(mode, hint) {
       orbMode = mode;
-      document.getElementById("stateLabel").textContent = mode.toUpperCase();
+      document.getElementById("stateLabel").textContent = mode.toUpperCase() + " · " + activeMoodLabel.toUpperCase();
       if (hint !== undefined) document.getElementById("hintText").textContent = hint;
       const btn = document.getElementById("btnTalk");
       if (mode === "listening") {
@@ -353,6 +383,11 @@
         btn.textContent = "Start Live Voice";
         btn.className = "talk-btn";
       }
+    }
+
+    function setPhoneMood(m) {
+      SrastiNative.saveSettings(JSON.stringify({ conversation_mood: m }));
+      refreshBoot();
     }
 
     function sendUserText(text) {
@@ -420,6 +455,11 @@
     window.__srastiOnThinking = (busy) => {
       if (busy) setOrb("thinking", "Soch rahi hoon...");
     };
+    window.__srastiOnMood = (m, lbl) => {
+      activeMood = m || "sweet";
+      activeMoodLabel = lbl || "Sweet & Loving";
+      document.getElementById("stateLabel").textContent = orbMode.toUpperCase() + " · " + activeMoodLabel.toUpperCase();
+    };
     window.__srastiOnReply = (reply) => {
       boot.messages = [...(boot.messages || []), { role: "assistant", content: reply }];
       renderMessages();
@@ -455,6 +495,7 @@
         ? ("Saved key: " + s.masked_api_key + " (leave blank to keep)")
         : "No Gemini API key saved yet — offline phone controls still work!";
       document.getElementById("setModel").value = s.gemini_model || "gemini-3.8-flash";
+      document.getElementById("setMood").value = s.conversation_mood || "auto";
       document.getElementById("setLang").value = s.voice_lang || "hi-IN";
       document.getElementById("setTts").checked = s.tts_enabled !== false;
       document.getElementById("setLive").checked = s.live_voice !== false;
@@ -483,6 +524,7 @@
       const payload = {
         user_name: document.getElementById("setUserName").value.trim() || "Sir",
         gemini_model: document.getElementById("setModel").value,
+        conversation_mood: document.getElementById("setMood").value,
         voice_lang: document.getElementById("setLang").value,
         tts_enabled: document.getElementById("setTts").checked,
         live_voice: document.getElementById("setLive").checked
@@ -538,58 +580,213 @@
       SrastiNative.setModalPaused(false);
     }
 
-    // Animated JARVIS Core Orb
+    // Animated Holographic Face + Voice Lip-Sync + Mood Expressions
     const canvas = document.getElementById("orb");
     const ctx = canvas.getContext("2d");
     let phase = 0;
+    let smoothAudio = 0;
+    let smoothMouth = 0;
+    let blinkTimer = 140;
+    let blinkVal = 0;
+    let winkSide = 0;
+
+    function getMobilePalette() {
+      if (orbMode === "thinking") return { main: "#448aff", sec: "#00e5ff", blush: "rgba(68,138,255,0.20)", glow: "rgba(41,121,255,0.45)" };
+      if (activeMood === "playful") return { main: "#ff7eb6", sec: "#00e5ff", blush: "rgba(255,126,182,0.34)", glow: "rgba(255,126,182,0.44)" };
+      if (activeMood === "caring") return { main: "#4de8c2", sec: "#00e5ff", blush: "rgba(77,232,194,0.26)", glow: "rgba(77,232,194,0.40)" };
+      if (activeMood === "focus") return { main: "#2979ff", sec: "#00e5ff", blush: "rgba(41,121,255,0.16)", glow: "rgba(41,121,255,0.42)" };
+      if (activeMood === "protective") return { main: "#ff9100", sec: "#ff5252", blush: "rgba(255,110,64,0.32)", glow: "rgba(255,145,0,0.45)" };
+      return { main: "#00e5ff", sec: "#ff80ab", blush: "rgba(255,128,171,0.28)", glow: "rgba(0,229,255,0.44)" };
+    }
+
     function drawOrb() {
-      phase += orbMode === "thinking" ? 0.08 : orbMode === "speaking" ? 0.06 : 0.028;
+      phase += orbMode === "thinking" ? 0.055 : orbMode === "speaking" ? 0.042 : orbMode === "listening" ? 0.03 : 0.018;
+      const rawLvl = orbMode === "speaking" ? (0.42 + Math.abs(Math.sin(phase * 2.8)) * 0.45)
+        : orbMode === "listening" ? (0.14 + micLevel * 0.85) : 0;
+      smoothAudio += (rawLvl - smoothAudio) * 0.24;
+
       const w = canvas.width, h = canvas.height, cx = w / 2, cy = h / 2;
       ctx.clearRect(0, 0, w, h);
 
-      const amp = orbMode === "listening" ? (0.35 + micLevel * 0.65)
-        : orbMode === "speaking" ? (0.45 + Math.abs(Math.sin(phase * 2.2)) * 0.45)
-        : orbMode === "thinking" ? 0.35 : 0.14;
+      const pal = getMobilePalette();
+      const pulse = Math.sin(phase * 2) * 4 + smoothAudio * 22;
 
-      const baseColor = orbMode === "listening" ? "0, 230, 118"
-        : orbMode === "thinking" ? "255, 179, 0"
-        : "0, 229, 255";
-
-      const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 122);
-      grad.addColorStop(0, `rgba(${baseColor}, ${0.55 + amp * 0.3})`);
-      grad.addColorStop(0.55, `rgba(${baseColor}, 0.16)`);
-      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
-      ctx.fillStyle = grad;
+      const aura = ctx.createRadialGradient(cx, cy, 32, cx, cy, 162 + pulse * 0.5);
+      aura.addColorStop(0, pal.glow);
+      aura.addColorStop(0.6, "rgba(0, 110, 210, 0.12)");
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(cx, cy, 124, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 165 + pulse * 0.5, 0, Math.PI * 2);
       ctx.fill();
 
-      for (let r = 0; r < 3; r++) {
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(phase * (r % 2 === 0 ? 1 : -1.3) + r);
-        ctx.strokeStyle = `rgba(${baseColor}, ${0.35 + r * 0.18})`;
-        ctx.lineWidth = 2.2;
+      // Rotating HUD rings
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(phase * 0.7);
+      ctx.strokeStyle = pal.main;
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 3.2;
+      for (let i = 0; i < 6; i++) {
         ctx.beginPath();
-        const rad = 58 + r * 20 + Math.sin(phase * 2 + r) * (6 * amp);
-        ctx.arc(0, 0, rad, 0.2, Math.PI * 1.65);
+        ctx.arc(0, 0, 142, (i * Math.PI) / 3 + 0.12, ((i + 1) * Math.PI) / 3 - 0.18);
         ctx.stroke();
-        ctx.restore();
       }
+      ctx.restore();
 
-      // Sound bars ring
-      const bars = 36;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-phase * 1.1);
+      ctx.strokeStyle = pal.sec;
+      ctx.globalAlpha = 0.6;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([12, 10]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 122, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      // Radial voice waveform bars
+      const bars = 48;
       for (let i = 0; i < bars; i++) {
-        const a = (i / bars) * Math.PI * 2 + phase * 0.35;
-        const barLen = 6 + amp * 26 * (0.5 + 0.5 * Math.sin(phase * 3 + i * 0.7));
-        const r1 = 44, r2 = r1 + barLen;
-        ctx.strokeStyle = `rgba(${baseColor}, 0.8)`;
-        ctx.lineWidth = 2.4;
+        const a = (i / bars) * Math.PI * 2;
+        const wave = Math.sin(phase * 4.5 + i * 0.55) * 0.5 + 0.5;
+        const barLen = 4 + wave * 6 + smoothAudio * 26 * (0.45 + wave * 0.85);
+        const r1 = 92, r2 = r1 + barLen;
+        ctx.strokeStyle = i % 2 === 0 ? pal.main : pal.sec;
+        ctx.globalAlpha = 0.55 + smoothAudio * 0.45;
+        ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
         ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
         ctx.stroke();
       }
+      ctx.globalAlpha = 1;
+
+      // Face Core
+      const faceR = 86 + Math.sin(phase * 1.6) * 1.4;
+      const fg = ctx.createRadialGradient(cx - 18, cy - 24, 12, cx, cy, faceR);
+      fg.addColorStop(0, "rgba(24, 58, 98, 0.96)");
+      fg.addColorStop(0.75, "rgba(8, 24, 46, 0.96)");
+      fg.addColorStop(1, "rgba(4, 14, 30, 0.98)");
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pal.main;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, faceR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Cheek blush
+      ctx.fillStyle = pal.blush;
+      ctx.beginPath();
+      ctx.ellipse(cx - 38, cy + 10, 15, 9, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 38, cy + 10, 15, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Blinking & gaze
+      blinkTimer -= 1;
+      if (blinkTimer <= 0) {
+        blinkTimer = 150 + Math.floor(Math.random() * 110);
+        winkSide = activeMood === "playful" && Math.random() < 0.35 ? 1 : 0;
+        blinkVal = 1.0;
+      }
+      if (blinkVal > 0) blinkVal = Math.max(0, blinkVal - 0.14);
+
+      const gazeX = orbMode === "thinking" ? Math.sin(phase * 1.3) * 5.5 : Math.sin(phase * 0.45) * 2.2;
+      const gazeY = orbMode === "thinking" ? -4 : orbMode === "listening" ? 1 : Math.cos(phase * 0.35) * 1.4;
+
+      const drawEye = (ex, ey, isRight) => {
+        const localBlink = winkSide === 1 && !isRight ? 0 : blinkVal;
+        const eyeOpen = Math.max(0.08, 1 - Math.sin(localBlink * Math.PI));
+
+        ctx.save();
+        ctx.strokeStyle = "#d9f8ff";
+        ctx.lineWidth = 3.6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        const browTilt = activeMood === "protective" ? (isRight ? -7 : 7)
+          : activeMood === "playful" ? (isRight ? -5 : -2)
+          : activeMood === "caring" ? (isRight ? 2.5 : -2.5) : 0;
+        const browLift = orbMode === "listening" ? -4 : 0;
+        ctx.moveTo(ex - 16, ey - 22 + browLift - browTilt * 0.5);
+        ctx.quadraticCurveTo(ex, ey - 27 + browLift, ex + 16, ey - 22 + browLift + browTilt * 0.5);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.beginPath();
+        const ry = 14 * eyeOpen;
+        ctx.ellipse(ex, ey, 13.8, ry, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "#04101f";
+        ctx.fill();
+        ctx.clip();
+
+        if (eyeOpen > 0.22) {
+          const ig = ctx.createRadialGradient(ex + gazeX, ey + gazeY, 2, ex + gazeX, ey + gazeY, 11);
+          ig.addColorStop(0, "#ffffff");
+          ig.addColorStop(0.42, pal.main);
+          ig.addColorStop(1, "#004d80");
+          ctx.fillStyle = ig;
+          ctx.beginPath();
+          ctx.arc(ex + gazeX, ey + gazeY, 10, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.beginPath();
+          ctx.arc(ex + gazeX - 3.5, ey + gazeY - 3.5, 3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        ctx.strokeStyle = pal.main;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.ellipse(ex, ey, 14, Math.max(1.5, ry), 0, Math.PI, Math.PI * 2);
+        ctx.stroke();
+      };
+
+      drawEye(cx - 29, cy - 14, false);
+      drawEye(cx + 29, cy - 14, true);
+
+      // Voice lip-sync mouth
+      const targetMouth = orbMode === "speaking"
+        ? Math.min(1, 0.25 + smoothAudio * 0.8 + Math.abs(Math.sin(phase * 6.5)) * 0.35)
+        : orbMode === "listening"
+        ? Math.min(0.42, 0.08 + smoothAudio * 0.45) : 0;
+      smoothMouth += (targetMouth - smoothMouth) * 0.32;
+
+      const my = cy + 31;
+      const smileLift = activeMood === "protective" ? -5
+        : activeMood === "playful" ? 8
+        : activeMood === "caring" ? 4 : 6.5;
+
+      ctx.save();
+      if (smoothMouth > 0.09) {
+        const openH = 3 + smoothMouth * 15;
+        const mw = 20 + smoothMouth * 5;
+        ctx.fillStyle = "rgba(0, 229, 255, 0.26)";
+        ctx.strokeStyle = pal.main;
+        ctx.lineWidth = 3.6;
+        ctx.beginPath();
+        ctx.moveTo(cx - mw, my);
+        ctx.quadraticCurveTo(cx, my - openH * 0.45, cx + mw, my);
+        ctx.quadraticCurveTo(cx, my + openH * 1.25 + smileLift * 0.3, cx - mw, my);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = pal.main;
+        ctx.lineWidth = 3.8;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(cx - 20, my);
+        ctx.quadraticCurveTo(cx, my + smileLift * 1.4, cx + 20, my);
+        ctx.stroke();
+      }
+      ctx.restore();
+
       requestAnimationFrame(drawOrb);
     }
 
