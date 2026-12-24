@@ -200,6 +200,10 @@ export function SettingsModal({ settings, vaultKeys, startupEnabled, onSaveSetti
               Minimize to System Tray on Close
             </label>
             <label className="pill-btn">
+              <input type="checkbox" checked=${!!form.mini_pet_enabled} onChange=${(e) => setForm({ ...form, mini_pet_enabled: e.target.checked })} />
+              Mini Desktop Character (200px)
+            </label>
+            <label className="pill-btn">
               <input type="checkbox" checked=${!!form.mobile_access_enabled} onChange=${(e) => setForm({ ...form, mobile_access_enabled: e.target.checked })} />
               Phone Wi-Fi Access (PWA)
             </label>

@@ -382,6 +382,20 @@ function App() {
           <button className="pill-btn" onClick=${() => setModal("memory")}>Memory (${memory_stats.total})</button>
           <button className="pill-btn" onClick=${() => setModal("activity")}>Audit Log</button>
           ${isLocalHost && html`
+            <button
+              className=${`pill-btn ${settings.mini_pet_enabled ? "active" : ""}`}
+              onClick=${async () => {
+                const res = await api("/api/pet/toggle", {
+                  method: "POST",
+                  body: JSON.stringify({ enabled: !settings.mini_pet_enabled }),
+                });
+                if (res.settings) setBoot((prev) => ({ ...prev, settings: res.settings }));
+              }}
+            >
+              ${settings.mini_pet_enabled ? "Mini Pet: ON" : "Mini Pet: OFF"}
+            </button>
+          `}
+          ${isLocalHost && html`
             <button className="pill-btn active" onClick=${openPhoneModal}>Phone App</button>
           `}
           <button

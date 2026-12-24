@@ -125,6 +125,16 @@ class SrastiDesktopApp:
             saved = self.runtime.memory.update_settings({"privacy_mode": not cur})
             self.runtime.broadcast("settings_updated", saved)
 
+        def on_toggle_pet(icon: Any, item: Any) -> None:
+            cur = bool(self.runtime.memory.get_settings().get("mini_pet_enabled", True))
+            nxt = not cur
+            saved = self.runtime.memory.update_settings({"mini_pet_enabled": nxt})
+            if nxt:
+                self.runtime.mini_pet.show()
+            else:
+                self.runtime.mini_pet.hide()
+            self.runtime.broadcast("settings_updated", saved)
+
         def on_quit(icon: Any, item: Any) -> None:
             self.quit()
 
@@ -134,6 +144,11 @@ class SrastiDesktopApp:
         menu = pystray.Menu(
             pystray.MenuItem("Open SRASTI HUD", on_open, default=True),
             pystray.MenuItem("Open HUD in Browser", on_open_browser),
+            pystray.MenuItem(
+                "Mini Desktop Character (200px)",
+                on_toggle_pet,
+                checked=lambda item: bool(self.runtime.memory.get_settings().get("mini_pet_enabled", True)),
+            ),
             pystray.MenuItem(
                 "Pause / Resume Listening",
                 on_toggle_pause,

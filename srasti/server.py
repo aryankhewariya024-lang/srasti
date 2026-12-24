@@ -26,6 +26,7 @@ from srasti.automation.overlay import SkydiveOverlay
 from srasti.automation.skydive import SkydiveController
 from srasti.automation.windows import WindowsController
 from srasti.config import FRONTEND_DIR, StartupManager, get_data_dir, get_lan_ip, load_dotenv_file
+from srasti.desktop.mini_pet import MiniSrastiPet
 
 APK_PATH = FRONTEND_DIR.parent / "downloads" / "srasti.apk"
 from srasti.integrations.manager import IntegrationManager
@@ -144,6 +145,13 @@ class SrastiRuntime:
             on_event=self.broadcast,
         )
         self.enable_voice = enable_voice
+        self.mini_pet = MiniSrastiPet(
+            on_open_hud=lambda: self.on_show_window() if callable(self.on_show_window) else None,
+            on_talk_now=lambda: self.voice.trigger_once(),
+            on_visibility_changed=lambda vis: self.broadcast(
+                "settings_updated", self.memory.update_settings({"mini_pet_enabled": vis})
+            ),
+        )
 
     def start_background_services(self) -> None:
         self.windows.warm_caches_async()
@@ -151,12 +159,15 @@ class SrastiRuntime:
         self.scheduler.start()
         if self.enable_voice:
             self.voice.start()
+            if self.memory.get_settings().get("mini_pet_enabled", True):
+                self.mini_pet.start()
 
     def shutdown(self) -> None:
         self.tts.stop()
         self.voice.stop()
         self.scheduler.stop()
         self.overlay.stop()
+        self.mini_pet.stop()
         self.memory.close()
 
     # ── Mobile PWA Pairing & Auth ────────────────────────────────────────────
@@ -208,6 +219,13 @@ class SrastiRuntime:
     def broadcast(self, event_type: str, payload: dict[str, Any]) -> None:
         if event_type == "state":
             self._state = payload
+            if hasattr(self, "mini_pet"):
+                self.mini_pet.set_ai_status(status=str(payload.get("status", "idle")))
+        elif event_type == "tts_state" and hasattr(self, "mini_pet"):
+            st = "speaking" if payload.get("status") == "speaking" else "idle"
+            self.mini_pet.set_ai_status(status=st)
+        elif event_type == "mood_update" and hasattr(self, "mini_pet"):
+            self.mini_pet.set_ai_status(mood=str(payload.get("mood", "sweet")))
         if not self._loop:
             return
         message = {"type": event_type, "payload": payload}
@@ -552,9 +570,35 @@ def create_app(runtime: SrastiRuntime | None = None) -> FastAPI:
     @app.post("/api/settings")
     def update_settings(updates: dict[str, Any]) -> dict[str, Any]:
         saved = rt.memory.update_settings(updates)
+        if "mini_pet_enabled" in updates:
+            if saved.get("mini_pet_enabled", True):
+                rt.mini_pet.show()
+            else:
+                rt.mini_pet.hide()
         rt.memory.log_activity("settings", "update_settings", ", ".join(updates.keys()))
         rt.broadcast("settings_updated", saved)
         return {"ok": True, "settings": saved}
+
+    @app.post("/api/pet/toggle")
+    def toggle_mini_pet(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        cur = bool(rt.memory.get_settings().get("mini_pet_enabled", True))
+        target = bool(payload["enabled"]) if payload and "enabled" in payload else (not cur)
+        saved = rt.memory.update_settings({"mini_pet_enabled": target})
+        if target:
+            rt.mini_pet.show()
+        else:
+            rt.mini_pet.hide()
+        rt.broadcast("settings_updated", saved)
+        return {"ok": True, "mini_pet_enabled": target, "settings": saved}
+
+    @app.post("/api/pet/action")
+    def trigger_mini_pet(payload: dict[str, Any]) -> dict[str, Any]:
+        action = str(payload.get("action", "happy")).strip().lower()
+        bubble = str(payload.get("bubble", "")).strip()
+        if action not in {"confuse", "happy", "walk"}:
+            raise HTTPException(status_code=400, detail="Unsupported pet action")
+        rt.mini_pet.trigger_reaction(action, bubble)
+        return {"ok": True, "action": action}
 
     @app.post("/api/vault")
     def set_vault_secret(req: SecretSetRequest) -> dict[str, Any]:

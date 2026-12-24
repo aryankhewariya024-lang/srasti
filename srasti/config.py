@@ -109,6 +109,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "skydive_enabled": False,
     "skydive_overlays": True,
     "minimize_to_tray": True,
+    "mini_pet_enabled": True,
     "mobile_access_enabled": True,
     "start_with_windows": False,
     "allow_external_ai": True,

@@ -548,6 +548,16 @@ def test_fastapi_endpoints_end_to_end(tmp_path: Path) -> None:
             assert mood_res["ok"] is True and mood_res["mood"]["mood"] == "playful"
             assert client.post("/api/mood", json={"mood": "auto"}).json()["ok"] is True
 
+            # Mini desktop character (200px) API & physics/confuse state
+            assert rt.mini_pet.CHAR_HEIGHT_PX == 200
+            rt.mini_pet._enter_confused("Dizzy test!")
+            assert rt.mini_pet._mode == "confused"
+            rt.mini_pet.show = lambda: None  # type: ignore[method-assign]
+            rt.mini_pet.hide = lambda: None  # type: ignore[method-assign]
+            assert client.post("/api/pet/toggle", json={"enabled": False}).json()["mini_pet_enabled"] is False
+            assert client.post("/api/pet/toggle", json={"enabled": True}).json()["mini_pet_enabled"] is True
+            assert client.post("/api/pet/action", json={"action": "confuse"}).json()["ok"] is True
+
             # 1-click Talk Now endpoint
             listen_once = client.post("/api/voice/listen-once").json()
             assert listen_once["ok"] is True
